@@ -101,6 +101,18 @@ jobs:
           umask 077
           printf '%s' "$STORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mocharealm.jks"
           echo "RELEASE_STORE_FILE=$RUNNER_TEMP/mocharealm.jks" >> "$GITHUB_ENV"
+      - name: Package debug APK
+        run: >-
+          bash ./gradlew --no-daemon --max-workers=2
+          -Pandroidx.constraints=false -Pandroidx.enabled.kmp.target.platforms=-native
+          :android-app:assembleDebug
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: bell-debug-apk
+          if-no-files-found: error
+          retention-days: 30
+          path: android-app/build/outputs/apk/debug/*.apk
       - name: Package optimized APKs and app bundle
         env:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
