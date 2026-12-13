@@ -330,6 +330,11 @@
     <string name="settings_feedback">Feedback</string>
     <string name="settings_export_diagnostics">Export diagnostics</string>
     <string name="settings_export_diagnostics_failed">Could not export diagnostics</string>
+    <string name="settings_debug_logs">Debug Logs</string>
+    <string name="settings_copy_logs">Copy Logs</string>
+    <string name="settings_clear_logs">Clear Logs</string>
+    <string name="settings_debug_logs_copied">Copied logs</string>
+    <string name="settings_debug_logs_empty">No logs captured yet. Play a track and check back.</string>
     <string name="settings_translator_for_language">Translator for this language</string>
     <string name="settings_telegram">Telegram Channel</string>
     <string name="settings_source_code">Source Code</string>

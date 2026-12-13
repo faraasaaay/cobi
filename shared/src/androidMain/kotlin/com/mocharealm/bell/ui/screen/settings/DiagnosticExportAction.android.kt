@@ -2,6 +2,7 @@
 package com.mocharealm.bell.ui.screen.settings
 
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -11,6 +12,8 @@ import androidx.core.content.FileProvider
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.settings_copy_logs
+import com.mocharealm.bell.resources.settings_debug_logs_copied
 import com.mocharealm.bell.resources.settings_export_diagnostics
 import com.mocharealm.bell.resources.settings_export_diagnostics_failed
 import java.io.File
@@ -61,6 +64,24 @@ internal actual fun DiagnosticExportAction(reporter: DiagnosticReporter) {
                     Toast.makeText(context, failed, Toast.LENGTH_LONG).show()
                 }
             }
+        },
+    )
+}
+
+@Composable
+internal actual fun CopyDebugLogsAction(logsText: String) {
+    val context = LocalContext.current
+    val label = stringResource(Res.string.settings_copy_logs)
+    val copied = stringResource(Res.string.settings_debug_logs_copied)
+    SettingsListRow(
+        title = label,
+        enabled = logsText.isNotBlank(),
+        showTopSeparator = false,
+        showDisclosure = false,
+        onClick = {
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText(label, logsText))
+            Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
         },
     )
 }

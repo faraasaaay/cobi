@@ -25,6 +25,7 @@ import com.mocharealm.bell.domain.model.SessionStore
 import com.mocharealm.bell.domain.model.StoredSessions
 import com.mocharealm.bell.domain.playback.AudioPlayer
 import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.domain.repository.AppDebugLog
 import com.mocharealm.bell.domain.repository.ClientPreferencesStorage
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
@@ -179,8 +180,10 @@ class RangeFile(
             if (elapsed > 150) diagnostics.record(DiagnosticCode.AudioRangeReadSlow)
             result
         } catch (e: Exception) {
-            if (!released.get())
+            if (!released.get()) {
                 diagnostics.record(DiagnosticCode.AudioRangeReadFailure, e::class.simpleName)
+                AppDebugLog.e("RangeFile", "onRead failed offset=$offset size=$size", e)
+            }
             throw ErrnoException("http range read", OsConstants.EIO)
         }
     }
@@ -268,6 +271,7 @@ class AndroidAudio(
                         val entry = cache.entry(source)
                         entry.start()
                         val length = entry.length()
+                        AppDebugLog.d("AndroidAudio", "opening stream length=$length key=${source.cacheKey}")
                         ensureActive()
                         if (expected != playGeneration.get()) return@withLock
                         val callback = RangeFile(client, source.url, length, entry, diagnostics)
@@ -284,6 +288,7 @@ class AndroidAudio(
                 duration = durationMs
                 try {
                     check(AudioEngine.playFd(fd.fd)) { "foundation.audio could not open audio" }
+                    AppDebugLog.d("AndroidAudio", "AudioEngine.playFd succeeded durationMs=$durationMs")
                     ensureActive()
                     if (expected != playGeneration.get()) return@withLock
                     transitionCount = 0
@@ -445,7 +450,15 @@ class AndroidAudio(
                 val stalled = !status.isPaused && now - lastAdvanceAt >= 200
                 if (stalled != wasBuffering) {
                     wasBuffering = stalled
-                    if (stalled) diagnostics.record(DiagnosticCode.AudioEngineBuffering)
+                    if (stalled) {
+                        diagnostics.record(DiagnosticCode.AudioEngineBuffering)
+                        AppDebugLog.w(
+                            "AndroidAudio",
+                            "native engine buffering (pos=${status.currentMs} dur=${status.durationMs} stalledMs=${now - lastAdvanceAt})",
+                        )
+                    } else {
+                        AppDebugLog.d("AndroidAudio", "native engine resumed at pos=${status.currentMs}")
+                    }
                 }
                 return@synchronized AudioSnapshot(
                         status.currentMs,

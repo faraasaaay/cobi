@@ -5,6 +5,7 @@ import com.mocharealm.bell.data.network.configureClient
 import com.mocharealm.bell.data.playback.StreamingAudioCache
 import com.mocharealm.bell.data.storage.FileMediaLibrary
 import com.mocharealm.bell.data.youtube.StreamResolver
+import com.mocharealm.bell.data.youtube.TrackLog
 import com.mocharealm.bell.data.youtube.YouTubeMusicApi
 import com.mocharealm.bell.data.youtube.toMaxKbps
 import com.mocharealm.bell.domain.model.AudioDeliveryPolicy
@@ -12,6 +13,7 @@ import com.mocharealm.bell.domain.model.AudioQuality
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.User
+import com.mocharealm.bell.domain.repository.AppDebugLog
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -283,5 +285,47 @@ class YouTubeStreamTest {
         } finally {
             client.close()
         }
+    }
+
+    @Test
+    fun cellularGoogleVideoStreamsWithoutBlockingOnAwaitComplete() = runTest {
+        val tempRoot = Files.createTempDirectory("bell-yt-cellular-test").toFile()
+        val gvUrl =
+            "https://rr2---sn-4g5e6nsz.googlevideo.com/videoplayback?c=ANDROID_VR&clen=500000"
+        StreamResolver.rememberForTest("cellTrack", AudioQuality.High.toMaxKbps(), gvUrl)
+        val api = YouTubeMusicApi()
+        val cache =
+            StreamingAudioCache(
+                tempRoot.resolve("cache"),
+                HttpClient(MockEngine { error("Cellular YouTube stream should not awaitComplete") }),
+            )
+        val library = FileMediaLibrary(tempRoot, cache, networkIsCellular = { true })
+        try {
+            library.setAudioDelivery(
+                AudioDeliveryPolicy(cellular = AudioQuality.High, wifi = AudioQuality.Original)
+            )
+            val source =
+                library.source(
+                    streams = api,
+                    session = guestSession,
+                    item = Item(id = "yt:video:cellTrack", name = "Track", type = "Audio"),
+                )
+            assertEquals(gvUrl, source.url)
+        } finally {
+            library.close()
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun appDebugLogCapturesTrackLogAndRedactsSecrets() {
+        AppDebugLog.clear()
+        TrackLog.d("TestTag", "fetching https://music.youtube.com/play?pot=SECRET_POT&sig=SECRET_SIG", about = "vid1")
+        val dump = AppDebugLog.dump()
+        assertTrue(dump.contains("[vid1]"))
+        assertTrue(dump.contains("pot=<redacted>"))
+        assertTrue(dump.contains("sig=<redacted>"))
+        assertTrue(!dump.contains("SECRET_POT"))
+        assertTrue(!dump.contains("SECRET_SIG"))
     }
 }

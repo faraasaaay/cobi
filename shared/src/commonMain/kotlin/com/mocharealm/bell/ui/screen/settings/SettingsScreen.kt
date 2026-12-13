@@ -282,7 +282,10 @@ internal fun SettingsScreen(
                                 dark,
                             )
 
-                        Routes.SettingsFeedback -> FeedbackSettings(actions.diagnostics, groupColor)
+                        Routes.SettingsFeedback ->
+                            FeedbackSettings(actions.diagnostics, groupColor, navigateTo)
+
+                        Routes.SettingsDebugLogs -> DebugLogsSettings(groupColor, dark)
 
                         Routes.SettingsAbout ->
                             AboutSettings(

@@ -8,6 +8,7 @@ import com.mocharealm.bell.domain.model.PlaybackHistoryEntry
 import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.SyncPlayAction
+import com.mocharealm.bell.domain.repository.AppDebugLog
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.NoopDiagnosticReporter
@@ -662,8 +663,10 @@ class PlaybackSessionController(
         val expectedRevision = revision
         playJob = scope.launch {
             try {
+                AppDebugLog.d("Playback", "play(${item.id}) resolving source...")
                 val source = source(activeSession, item)
                 if (session() != activeSession) return@launch
+                AppDebugLog.d("Playback", "play(${item.id}) starting engine...")
                 runtime.play(source, item.durationMs)
                 if (positionMs > 0)
                     withContext(Dispatchers.IO) {
@@ -677,6 +680,7 @@ class PlaybackSessionController(
                 if (session() != activeSession) return@launch
                 runtime.publish(sample)
                 setBuffering(false)
+                AppDebugLog.d("Playback", "play(${item.id}) ready pos=${sample.positionMs} paused=${sample.paused}")
                 onStarted(item, expectedRevision)
                 report("")
                 diagnostics.record(DiagnosticCode.PlaybackStarted)
@@ -684,6 +688,7 @@ class PlaybackSessionController(
                 throw e
             } catch (e: Exception) {
                 if (session() != activeSession) return@launch
+                AppDebugLog.e("Playback", "play(${item.id}) failed", e)
                 diagnostics.record(DiagnosticCode.PlaybackStartFailure, e::class.simpleName)
                 setBuffering(false)
                 onFailed(e, expectedRevision)

@@ -148,6 +148,7 @@ internal fun BellAppContent(
                 Routes.SettingsLicenses,
                 Routes.SettingsFullLicenses,
                 Routes.SettingsFeedback,
+                Routes.SettingsDebugLogs,
                 Routes.Recent,
                 Routes.Downloaded,
                 Routes.DownloadedAlbums,

@@ -219,4 +219,48 @@ class StreamingAudioCacheTest {
             root.deleteRecursively()
         }
     }
+
+    @Test
+    fun googleVideoDownloadsInBoundedRangeChunks() = runBlocking {
+        val total = 1_200_000
+        val payload = ByteArray(total) { (it % 239).toByte() }
+        val observedRanges = mutableListOf<String>()
+        val client =
+            HttpClient(
+                MockEngine { request ->
+                    val rangeHeader = request.headers[HttpHeaders.Range]!!
+                    observedRanges += rangeHeader
+                    val spec = rangeHeader!!.removePrefix("bytes=")
+                    val start = spec.substringBefore('-').toInt()
+                    val end = spec.substringAfter('-').toInt()
+                    respond(
+                        payload.copyOfRange(start, end + 1),
+                        HttpStatusCode.PartialContent,
+                        headersOf(
+                            HttpHeaders.ContentRange to listOf("bytes $start-$end/$total"),
+                            HttpHeaders.ContentLength to listOf((end - start + 1).toString()),
+                        ),
+                    )
+                }
+            )
+        val root = directory()
+        val cache = StreamingAudioCache(root, client)
+        try {
+            val url =
+                "https://rr1---sn-test.googlevideo.com/videoplayback?c=ANDROID_VR&clen=$total"
+            val file =
+                cache
+                    .entry(PlaybackSource(url, "yt/chunked"))
+                    .awaitComplete()
+            assertContentEquals(payload, file.readBytes())
+            assertEquals(
+                listOf("bytes=0-524287", "bytes=524288-1048575", "bytes=1048576-1199999"),
+                observedRanges,
+            )
+        } finally {
+            cache.close()
+            client.close()
+            root.deleteRecursively()
+        }
+    }
 }

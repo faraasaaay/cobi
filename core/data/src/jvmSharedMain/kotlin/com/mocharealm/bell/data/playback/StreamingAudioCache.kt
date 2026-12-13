@@ -7,6 +7,7 @@ import com.mocharealm.bell.domain.model.MusicErrorKind
 import com.mocharealm.bell.domain.model.MusicException
 import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
+import com.mocharealm.bell.domain.repository.AppDebugLog
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.NoopDiagnosticReporter
@@ -171,24 +172,43 @@ internal constructor(
             }
             if (info.length > 0) return info.length
             val size =
-                client
-                    .prepareGet(url) {
-                        timeout {
-                            requestTimeoutMillis = 5_000
-                            connectTimeoutMillis = 3_000
+                try {
+                    client
+                        .prepareGet(url) {
+                            timeout {
+                                requestTimeoutMillis = 5_000
+                                connectTimeoutMillis = 3_000
+                            }
+                            header(HttpHeaders.Range, "bytes=0-0")
+                            header(HttpHeaders.AcceptEncoding, "identity")
                         }
-                        header(HttpHeaders.Range, "bytes=0-0")
-                        header(HttpHeaders.AcceptEncoding, "identity")
-                    }
-                    .execute { response ->
-                        check(response.status == HttpStatusCode.PartialContent) {
-                            "Server does not support seekable audio"
+                        .execute { response ->
+                            if (response.status == HttpStatusCode.PartialContent) {
+                                response.headers[HttpHeaders.ContentRange]
+                                    ?.substringAfterLast('/')
+                                    ?.toLongOrNull()
+                                    ?: googleVideoContentLength(url)
+                                    ?: error("Missing audio length")
+                            } else if (
+                                response.status == HttpStatusCode.OK && isGoogleVideoUrl(url)
+                            ) {
+                                response.contentLength()
+                                    ?: googleVideoContentLength(url)
+                                    ?: error("Missing audio length")
+                            } else {
+                                error(
+                                    "Server does not support seekable audio (${response.status.value})"
+                                )
+                            }
                         }
-                        response.headers[HttpHeaders.ContentRange]
-                            ?.substringAfterLast('/')
-                            ?.toLongOrNull() ?: error("Missing audio length")
-                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppDebugLog.w("AudioCache", "length() failed for $key", e)
+                    throw e
+                }
             info = info.copy(length = size)
+            AppDebugLog.d("AudioCache", "length()=$size for $key")
             return size
         }
 
@@ -244,23 +264,27 @@ internal constructor(
 
         private suspend fun transfer(): File {
             diagnostics.record(DiagnosticCode.AudioCacheTransferStarted)
+            AppDebugLog.d("AudioCache", "transfer started for $key")
             var attempt = 0
             var retryReported = false
             while (true) {
                 try {
                     return transferOnce().also {
                         diagnostics.record(DiagnosticCode.AudioCacheTransferCompleted)
+                        AppDebugLog.d("AudioCache", "transfer completed for $key (${it.length()} bytes)")
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (!e.isRetryableAudioTransfer()) {
+                    if (!e.isRetryableAudioTransfer() || attempt >= MAX_TRANSFER_RETRIES) {
+                        AppDebugLog.e("AudioCache", "transfer failed for $key (attempt=$attempt)", e)
                         diagnostics.record(
                             DiagnosticCode.AudioCacheTransferFailure,
                             e::class.simpleName,
                         )
                         throw e
                     }
+                    AppDebugLog.w("AudioCache", "transfer retry #${attempt + 1} for $key", e)
                     if (attempt >= 3 && !retryReported) {
                         diagnostics.record(
                             DiagnosticCode.AudioCacheTransferRetrying,
@@ -276,6 +300,9 @@ internal constructor(
         }
 
         private suspend fun transferOnce(): File {
+            if (isGoogleVideoUrl(url)) {
+                return transferGoogleVideoChunked()
+            }
             val offset = partial.length()
             if (info.length > 0 && offset == info.length) {
                 java.nio.file.Files.move(
@@ -364,6 +391,97 @@ internal constructor(
             return complete
         }
 
+        private suspend fun transferGoogleVideoChunked(): File {
+            val expected =
+                info.length.takeIf { it > 0 }
+                    ?: googleVideoContentLength(url)?.takeIf { it > 0 }
+                    ?: length()
+            var offset = partial.length()
+            if (offset > expected) {
+                partial.delete()
+                offset = 0L
+            }
+            if (offset == expected && expected > 0) {
+                java.nio.file.Files.move(
+                    partial.toPath(),
+                    complete.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+                trim(key)
+                return complete
+            }
+            info = Info(expected, info.etag)
+            atomicMediaText(metadata, wireJson.encodeToString(info))
+            prefix = offset
+            val chunkSize = GOOGLE_VIDEO_CHUNK_BYTES
+            while (offset < expected) {
+                currentCoroutineContext().ensureActive()
+                val end = minOf(expected - 1, offset + chunkSize - 1)
+                var receivedThisChunk = 0L
+                client
+                    .prepareGet(url) {
+                        timeout {
+                            requestTimeoutMillis = 15_000
+                            socketTimeoutMillis = 10_000
+                            connectTimeoutMillis = 5_000
+                        }
+                        header(HttpHeaders.AcceptEncoding, "identity")
+                        header(HttpHeaders.Range, "bytes=$offset-$end")
+                    }
+                    .execute { response ->
+                        if (
+                            response.status.value == 408 ||
+                                response.status.value == 429 ||
+                                response.status.value >= 500
+                        ) {
+                            throw RetryableAudioCacheException(
+                                "Audio chunk temporarily failed (${response.status.value})"
+                            )
+                        }
+                        check(
+                            response.status == HttpStatusCode.PartialContent ||
+                                (offset == 0L && response.status == HttpStatusCode.OK)
+                        ) {
+                            "Audio chunk failed (${response.status.value})"
+                        }
+                        partial.outputStreamForAppend(offset > 0).use { output ->
+                            val input = response.bodyAsChannel()
+                            val bytes = ByteArray(128 * 1024)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val size = input.readAvailable(bytes)
+                                if (size < 0) break
+                                if (size > 0) {
+                                    if (availableSpace() <= 32L * 1024 * 1024)
+                                        throw MusicException(
+                                            MusicError(MusicErrorKind.InsufficientStorage)
+                                        )
+                                    output.write(bytes, 0, size)
+                                    receivedThisChunk += size
+                                    prefix += size
+                                }
+                            }
+                            output.fd.sync()
+                        }
+                    }
+                if (receivedThisChunk == 0L) {
+                    throw RetryableAudioCacheException("Empty audio chunk at offset=$offset")
+                }
+                offset += receivedThisChunk
+            }
+            if (prefix != expected) {
+                throw RetryableAudioCacheException("Incomplete prefetched audio ($prefix/$expected)")
+            }
+            java.nio.file.Files.move(
+                partial.toPath(),
+                complete.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+            complete.setLastModified(System.currentTimeMillis())
+            trim(key)
+            return complete
+        }
+
         @Synchronized
         fun acquire() {
             pins++
@@ -413,3 +531,23 @@ internal constructor(
 }
 
 private fun File.outputStreamForAppend(append: Boolean) = java.io.FileOutputStream(this, append)
+
+private const val MAX_TRANSFER_RETRIES = 6
+private const val GOOGLE_VIDEO_CHUNK_BYTES = 512L * 1024L
+
+private fun isGoogleVideoUrl(url: String): Boolean {
+    val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return false
+    return host.equals("googlevideo.com", ignoreCase = true) ||
+        host.endsWith(".googlevideo.com", ignoreCase = true)
+}
+
+private fun googleVideoContentLength(url: String): Long? {
+    val query = runCatching { java.net.URI(url).rawQuery }.getOrNull() ?: return null
+    for (part in query.split('&')) {
+        val eq = part.indexOf('=')
+        if (eq > 0 && part.substring(0, eq) == "clen") {
+            return part.substring(eq + 1).toLongOrNull()
+        }
+    }
+    return null
+}

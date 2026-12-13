@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.data.playback
 
+import com.mocharealm.bell.domain.repository.AppDebugLog
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
@@ -114,7 +115,7 @@ internal class AudioRangeReader(
                             val start = index * blockSize
                             val end = minOf(length - 1, start + blockSize - 1)
                             val bytes = requests.withPermit {
-                                retryAudioRead {
+                                retryAudioRead("bytes=$start-$end/$length") {
                                     client
                                         .prepareGet(url) {
                                             timeout {
@@ -206,7 +207,7 @@ internal class AudioRangeReader(
     }
 }
 
-private suspend fun <T> retryAudioRead(block: suspend () -> T): T {
+private suspend fun <T> retryAudioRead(label: String, block: suspend () -> T): T {
     var failure: Exception? = null
     repeat(3) { attempt ->
         try {
@@ -215,6 +216,7 @@ private suspend fun <T> retryAudioRead(block: suspend () -> T): T {
             throw e
         } catch (e: Exception) {
             failure = e
+            AppDebugLog.w("RangeReader", "attempt ${attempt + 1} failed ($label)", e)
             if (attempt < 2) delay(100L shl attempt)
         }
     }

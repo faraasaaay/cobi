@@ -23,6 +23,7 @@ object Routes {
     const val SettingsLicenses = "route:settings/about/licenses"
     const val SettingsFullLicenses = "$SettingsLicenses/full"
     const val SettingsFeedback = "route:settings/feedback"
+    const val SettingsDebugLogs = "route:settings/feedback/debug-logs"
     const val SettingsPreferencePrefix = "route:settings/preference/"
     const val SettingsLocalePickerPrefix = "route:settings/locale-picker/"
     const val SettingsInfoPrefix = "route:settings/info/"

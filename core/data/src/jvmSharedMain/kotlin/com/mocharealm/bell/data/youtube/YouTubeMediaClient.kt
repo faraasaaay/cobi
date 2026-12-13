@@ -24,9 +24,17 @@ internal val YouTubeMediaHeadersPlugin =
         on(Send) { request ->
             val call = proceed(request)
             if (isGoogleVideoHost(call.request.url.host)) {
+                val status = call.response.status.value
+                if (status >= 400) {
+                    val range = call.request.headers["Range"] ?: "none"
+                    DebugLog.w(
+                        "MediaHTTP",
+                        "HTTP $status host=${call.request.url.host} range=$range",
+                    )
+                }
                 StreamResolver.onPlaybackRefused(
                     call.request.url.toString(),
-                    call.response.status.value,
+                    status,
                 )
             }
             call

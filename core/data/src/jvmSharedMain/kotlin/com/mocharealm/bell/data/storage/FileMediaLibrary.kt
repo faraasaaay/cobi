@@ -16,6 +16,7 @@ import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.playback.PlaybackCheckpoint
 import com.mocharealm.bell.domain.playback.PlaybackCheckpointStore
+import com.mocharealm.bell.domain.repository.AppDebugLog
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
@@ -204,13 +205,21 @@ class FileMediaLibrary(
                 )
             }
             val delivery = audioDelivery
-            val quality = if (isCellular()) delivery.cellular else delivery.wifi
+            val cellular = isCellular()
+            val quality = if (cellular) delivery.cellular else delivery.wifi
+            AppDebugLog.d(
+                "MediaLib",
+                "source(${item.id}) quality=$quality cellular=$cellular preResolve=${streams is StreamPreResolver}",
+            )
             (streams as? StreamPreResolver)?.preResolve(session, item.id, quality)
             val source = audioSource(streams, session, item, quality)
             audioCache.completed(source)?.let {
+                AppDebugLog.d("MediaLib", "source(${item.id}) hit completed disk cache")
                 return@withContext source.copy(url = it.toURI().toString())
             }
-            if (quality == AudioQuality.Original) return@withContext source
+            if (quality == AudioQuality.Original || isSeekableGoogleVideo(source.url)) {
+                return@withContext source
+            }
             // Jellyfin's progressive transcoder does not promise stable byte ranges for seeks.
             val entry = audioCache.entry(source)
             entry.acquire()
@@ -939,6 +948,12 @@ class FileMediaLibrary(
                 atomicMediaText(File(a.folder, "library.json"), wireJson.encodeToString(library))
             }
         }
+
+    private fun isSeekableGoogleVideo(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return false
+        return host.equals("googlevideo.com", ignoreCase = true) ||
+            host.endsWith(".googlevideo.com", ignoreCase = true)
+    }
 
     override fun close() {
         scope.cancel()

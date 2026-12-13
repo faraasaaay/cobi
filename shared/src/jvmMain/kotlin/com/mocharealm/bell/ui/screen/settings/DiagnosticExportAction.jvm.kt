@@ -12,8 +12,11 @@ import androidx.compose.runtime.setValue
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.settings_copy_logs
 import com.mocharealm.bell.resources.settings_export_diagnostics
 import com.mocharealm.bell.resources.settings_export_diagnostics_failed
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
@@ -70,4 +73,22 @@ internal actual fun DiagnosticExportAction(reporter: DiagnosticReporter) {
         )
         if (failed) Text(failureText)
     }
+}
+
+@Composable
+internal actual fun CopyDebugLogsAction(logsText: String) {
+    val label = stringResource(Res.string.settings_copy_logs)
+    SettingsListRow(
+        title = label,
+        enabled = logsText.isNotBlank(),
+        showTopSeparator = false,
+        showDisclosure = false,
+        onClick = {
+            runCatching {
+                Toolkit.getDefaultToolkit()
+                    .systemClipboard
+                    .setContents(StringSelection(logsText), null)
+            }
+        },
+    )
 }
