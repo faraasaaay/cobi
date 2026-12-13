@@ -582,12 +582,17 @@ object Innertube {
      * client context paired with a web session's cookie is not a combination
      * Google recognises.
      */
-    suspend fun browseMobile(browseId: String, params: String? = null): JsonObject =
+    suspend fun browseMobile(
+        browseId: String,
+        params: String? = null,
+        httpClient: HttpClient = client,
+    ): JsonObject =
         postMusicAnonymous(
             endpoint = "browse",
             clientId = ANDROID_MUSIC_CLIENT_ID,
             clientName = "ANDROID_MUSIC",
             clientVersion = ANDROID_MUSIC_VERSION,
+            httpClient = httpClient,
         ) {
             put("browseId", browseId)
             params?.let { put("params", it) }
@@ -829,10 +834,14 @@ object Innertube {
      * `html5Preference` — the block comes back. With every one of those and a
      * timestamp one revision old, it does not.
      */
-    suspend fun playbackTracking(videoId: String, signatureTimestamp: Int?): PlaybackTracking? {
+    suspend fun playbackTracking(
+        videoId: String,
+        signatureTimestamp: Int?,
+        httpClient: HttpClient = client,
+    ): PlaybackTracking? {
         if (cookie == null) return null
-        ensureSessionScope()
-        val response = postMusic("player") {
+        ensureSessionScope(httpClient)
+        val response = postMusic("player", httpClient = httpClient) {
             put("videoId", videoId)
             put("contentCheckOk", true)
             put("racyCheckOk", true)
@@ -886,7 +895,11 @@ object Innertube {
      * the same thing, it is an ambiguous request whose resolution is Google's
      * to decide.
      */
-    suspend fun pingPlayback(baseUrl: String, cpn: String) = pingStats(baseUrl, cpn) {}
+    suspend fun pingPlayback(
+        baseUrl: String,
+        cpn: String,
+        httpClient: HttpClient = client,
+    ) = pingStats(baseUrl, cpn, httpClient) {}
 
     /**
      * The follow-up ping reporting how much of the track was actually heard.
@@ -897,8 +910,14 @@ object Innertube {
      * @param final whether this is the last report for the play, which is what
      *   lets Google close the play out rather than leave it looking abandoned.
      */
-    suspend fun pingWatchtime(baseUrl: String, cpn: String, seconds: Long, final: Boolean = false) =
-        pingStats(baseUrl, cpn) {
+    suspend fun pingWatchtime(
+        baseUrl: String,
+        cpn: String,
+        seconds: Long,
+        final: Boolean = false,
+        httpClient: HttpClient = client,
+    ) =
+        pingStats(baseUrl, cpn, httpClient) {
             parameter("st", "0")
             parameter("et", seconds.toString())
             // Where the playhead is, as distinct from how much was watched.
@@ -917,12 +936,16 @@ object Innertube {
      * play that started from a play that happened. Its base URL already carries
      * `ver`, `c` and `cver`, so unlike the others it is sent as-is.
      */
-    suspend fun pingAtr(baseUrl: String, cpn: String): Int {
+    suspend fun pingAtr(
+        baseUrl: String,
+        cpn: String,
+        httpClient: HttpClient = client,
+    ): Int {
         // Playback can outlive the Activity that restored the session. Ensure
         // the selected profile's headers exist before this first history ping.
-        if (cookie != null) ensureSessionScope()
+        if (cookie != null) ensureSessionScope(httpClient)
         val session = scope
-        return client.get(baseUrl) {
+        return httpClient.get(baseUrl) {
             parameter("cpn", cpn)
             statsHeaders(session)
         }.status.value
@@ -932,11 +955,12 @@ object Innertube {
     private suspend fun pingStats(
         baseUrl: String,
         cpn: String,
+        httpClient: HttpClient = client,
         extras: HttpRequestBuilder.() -> Unit,
     ): Int {
-        if (cookie != null) ensureSessionScope()
+        if (cookie != null) ensureSessionScope(httpClient)
         val session = scope
-        return client.get(baseUrl) {
+        return httpClient.get(baseUrl) {
             parameter("ver", "2")
             parameter("c", "WEB_REMIX")
             parameter("cver", webRemixVersion)
@@ -996,14 +1020,14 @@ object Innertube {
      * refused write with HTTP 200 and an `error` object in the body, so the
      * status line alone will happily report a rating that never happened.
      */
-    suspend fun rate(videoId: String, status: LikeStatus) {
+    suspend fun rate(videoId: String, status: LikeStatus, httpClient: HttpClient = client) {
         requireSession()
         val endpoint = when (status) {
             LikeStatus.LIKE -> "like/like"
             LikeStatus.DISLIKE -> "like/dislike"
             LikeStatus.INDIFFERENT -> "like/removelike"
         }
-        val response = postMusic(endpoint) {
+        val response = postMusic(endpoint, httpClient = httpClient) {
             putJsonObject("target") { put("videoId", videoId) }
         }
         response["error"]?.let { error ->
@@ -1030,10 +1054,10 @@ object Innertube {
      * No dislike half, unlike [rate]: nothing in YouTube Music reads a disliked
      * release, so the only two states worth expressing are saved and not.
      */
-    suspend fun ratePlaylist(playlistId: String, saved: Boolean) {
+    suspend fun ratePlaylist(playlistId: String, saved: Boolean, httpClient: HttpClient = client) {
         requireSession()
         val endpoint = if (saved) "like/like" else "like/removelike"
-        val response = postMusic(endpoint) {
+        val response = postMusic(endpoint, httpClient = httpClient) {
             putJsonObject("target") { put("playlistId", playlistId) }
         }
         // As in [rate]: a refusal arrives as HTTP 200 with an error in the body.
@@ -1055,10 +1079,10 @@ object Innertube {
      * As in [rate], the body is read rather than the status line: Innertube
      * answers a refused write with HTTP 200 and an `error` object.
      */
-    suspend fun setSubscribed(channelId: String, subscribed: Boolean) {
+    suspend fun setSubscribed(channelId: String, subscribed: Boolean, httpClient: HttpClient = client) {
         requireSession()
         val endpoint = if (subscribed) "subscription/subscribe" else "subscription/unsubscribe"
-        val response = postMusic(endpoint) {
+        val response = postMusic(endpoint, httpClient = httpClient) {
             putJsonArray("channelIds") { add(channelId) }
         }
         response["error"]?.let { error ->
@@ -1092,9 +1116,10 @@ object Innertube {
         privacy: PlaylistPrivacy,
         description: String? = null,
         videoIds: List<String> = emptyList(),
+        httpClient: HttpClient = client,
     ): String {
         requireSession()
-        val response = postMusic("playlist/create") {
+        val response = postMusic("playlist/create", httpClient = httpClient) {
             put("title", title)
             put("description", description.orEmpty())
             put("privacyStatus", privacy.apiValue)
@@ -1110,9 +1135,11 @@ object Innertube {
             ?: error("playlist created but no id came back")
     }
 
-    suspend fun deletePlaylist(playlistId: String) {
+    suspend fun deletePlaylist(playlistId: String, httpClient: HttpClient = client) {
         requireSession()
-        postMusic("playlist/delete") { put("playlistId", playlistId.removePrefix("VL")) }
+        postMusic("playlist/delete", httpClient = httpClient) {
+            put("playlistId", playlistId.removePrefix("VL"))
+        }
     }
 
     /**
@@ -1124,10 +1151,11 @@ object Innertube {
      */
     private suspend fun editPlaylist(
         playlistId: String,
+        httpClient: HttpClient = client,
         actions: JsonArrayBuilder.() -> Unit,
     ): JsonObject {
         requireSession()
-        val response = postMusic("browse/edit_playlist") {
+        val response = postMusic("browse/edit_playlist", httpClient = httpClient) {
             // The edit endpoint takes the raw id; `VL` is the browse prefix.
             put("playlistId", playlistId.removePrefix("VL"))
             putJsonArray("actions", actions)
@@ -1153,8 +1181,12 @@ object Innertube {
      * Absences are normal and not an error — the add still happened; only the
      * id for undoing it is unknown.
      */
-    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): Map<String, String> {
-        val response = editPlaylist(playlistId) {
+    suspend fun addToPlaylist(
+        playlistId: String,
+        videoIds: List<String>,
+        httpClient: HttpClient = client,
+    ): Map<String, String> {
+        val response = editPlaylist(playlistId, httpClient = httpClient) {
             videoIds.forEach { videoId ->
                 addJsonObject {
                     put("action", "ACTION_ADD_VIDEO")
@@ -1182,8 +1214,12 @@ object Innertube {
      * id: the same track added twice is two entries, and only the pair says
      * which of them to drop.
      */
-    suspend fun removeFromPlaylist(playlistId: String, entries: List<Pair<String, String>>) {
-        editPlaylist(playlistId) {
+    suspend fun removeFromPlaylist(
+        playlistId: String,
+        entries: List<Pair<String, String>>,
+        httpClient: HttpClient = client,
+    ) {
+        editPlaylist(playlistId, httpClient = httpClient) {
             entries.forEach { (setVideoId, videoId) ->
                 addJsonObject {
                     put("action", "ACTION_REMOVE_VIDEO")
@@ -1199,9 +1235,13 @@ object Innertube {
      * given — see [com.music.bitchord.data.model.playlistMoves] for building
      * them. A move with no successor goes to the end.
      */
-    suspend fun movePlaylistItems(playlistId: String, moves: List<PlaylistMove>) {
+    suspend fun movePlaylistItems(
+        playlistId: String,
+        moves: List<PlaylistMove>,
+        httpClient: HttpClient = client,
+    ) {
         if (moves.isEmpty()) return
-        editPlaylist(playlistId) {
+        editPlaylist(playlistId, httpClient = httpClient) {
             moves.forEach { move ->
                 addJsonObject {
                     put("action", "ACTION_MOVE_VIDEO_BEFORE")
@@ -1212,8 +1252,12 @@ object Innertube {
         }
     }
 
-    suspend fun renamePlaylist(playlistId: String, title: String) {
-        editPlaylist(playlistId) {
+    suspend fun renamePlaylist(
+        playlistId: String,
+        title: String,
+        httpClient: HttpClient = client,
+    ) {
+        editPlaylist(playlistId, httpClient = httpClient) {
             addJsonObject {
                 put("action", "ACTION_SET_PLAYLIST_NAME")
                 put("playlistName", title)

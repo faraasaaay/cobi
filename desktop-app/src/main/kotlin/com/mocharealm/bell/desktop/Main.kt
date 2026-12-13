@@ -5,14 +5,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.mocharealm.bell.data.network.JellyfinApi
-import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.platform.DesktopAudio
 import com.mocharealm.bell.data.platform.DesktopDiagnosticReporter
 import com.mocharealm.bell.data.platform.DesktopSessionStore
 import com.mocharealm.bell.data.platform.desktopClient
 import com.mocharealm.bell.data.playback.StreamingAudioCache
 import com.mocharealm.bell.data.storage.FileMediaLibrary
+import com.mocharealm.bell.data.youtube.YouTubeDesktopHooks
+import com.mocharealm.bell.data.youtube.YouTubeMusicApi
+import com.mocharealm.bell.data.youtube.repositories
 import com.mocharealm.bell.di.startBell
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.app_name
@@ -47,7 +48,8 @@ fun main() {
             client,
             diagnostics = diagnostics,
         )
-    val api = JellyfinApi(client)
+    YouTubeDesktopHooks.init(root)
+    val api = YouTubeMusicApi(client)
     val media =
         FileMediaLibrary(
             java.io.File(root, "media"),

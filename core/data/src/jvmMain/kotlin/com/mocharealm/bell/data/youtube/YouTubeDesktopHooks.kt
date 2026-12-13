@@ -2,6 +2,7 @@
 package com.mocharealm.bell.data.youtube
 
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.prefs.Preferences
 
@@ -53,4 +54,21 @@ object YouTubeDesktopHooks {
             init()
         }
     }
+
+    @Volatile
+    internal var libraryPrefsRoot: Preferences =
+        Preferences.userRoot().node("com/mocharealm/bell/youtube/library_prefs")
+
+    internal fun readLibraryPreference(userId: String, prefKey: String): String? =
+        libraryPrefsRoot.node(accountNodeKey(userId)).get(prefKey, null)
+
+    internal fun writeLibraryPreference(userId: String, prefKey: String, value: String) {
+        libraryPrefsRoot.node(accountNodeKey(userId)).put(prefKey, value)
+    }
+
+    private fun accountNodeKey(userId: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(userId.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+            .take(32)
 }

@@ -3,8 +3,11 @@ package com.mocharealm.bell.data.youtube
 
 import com.mocharealm.bell.data.network.OfflineMediaSource
 import com.mocharealm.bell.data.network.StreamPreResolver
+import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.data.youtube.YouTubeMapper.toBellItem
 import com.mocharealm.bell.data.youtube.YouTubeMapper.toBellItems
+import com.mocharealm.bell.data.youtube.model.LikeStatus
+import com.mocharealm.bell.data.youtube.model.PlaylistPrivacy
 import com.mocharealm.bell.data.youtube.model.SearchFilter
 import com.mocharealm.bell.data.youtube.model.ShelfItem
 import com.mocharealm.bell.data.youtube.model.Song
@@ -36,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 
 class YouTubeMusicApi(private val client: HttpClient? = null) :
     AccountRepository,
@@ -593,47 +597,191 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
         return YouTubeMapper.mapSearchResults(page.rows)
     }
 
-    override suspend fun lyrics(session: Session, id: String): LyricDocument =
-        error("YouTube Music lyrics are not yet implemented")
+    override suspend fun lyrics(session: Session, id: String): LyricDocument {
+        syncCookie(session)
+        val videoId = YouTubeIds.requireRaw(id, YouTubeIds.Kind.Video)
+        return YouTubeLyricsParser.fetchLyrics(videoId, httpClient = client)
+    }
 
-    override suspend fun playlistTracks(session: Session, id: String): List<Item> =
-        error("YouTube Music playlist tracks are not yet implemented")
+    override suspend fun playlistTracks(session: Session, id: String): List<Item> {
+        syncCookie(session)
+        val raw = YouTubeIds.requireRaw(id, YouTubeIds.Kind.Playlist)
+        val browseId = "VL${raw.removePrefix("VL")}"
+        return songsPaged(browseId).map { it.toBellItem() }
+    }
 
-    override suspend fun playlistInfo(session: Session, id: String): PlaylistInfo =
-        error("YouTube Music playlist info is not yet implemented")
+    override suspend fun playlistInfo(session: Session, id: String): PlaylistInfo {
+        syncCookie(session)
+        val raw = YouTubeIds.requireRaw(id, YouTubeIds.Kind.Playlist)
+        val browseId = "VL${raw.removePrefix("VL")}"
+        val response = browse(browseId)
+        val header = InnertubeParser.parseBrowseHeader(response)
+        val owned = InnertubeParser.parsePlaylistOwned(response) ?: false
+        return PlaylistInfo(
+            name = header?.title.orEmpty(),
+            owner = if (owned) session.user.id else header?.subtitle.orEmpty(),
+            canEdit = owned,
+            public = false,
+        )
+    }
 
-    override suspend fun addToPlaylist(session: Session, id: String, ids: List<String>) =
-        error("YouTube Music playlist edits are not yet implemented")
+    override suspend fun addToPlaylist(session: Session, id: String, ids: List<String>) {
+        syncCookie(session)
+        val playlistId = YouTubeIds.requireRaw(id, YouTubeIds.Kind.Playlist).removePrefix("VL")
+        val videoIds = ids.map { YouTubeIds.requireRaw(it, YouTubeIds.Kind.Video) }
+        if (videoIds.isEmpty()) return
+        if (client != null) {
+            Innertube.addToPlaylist(playlistId, videoIds, httpClient = client)
+        } else {
+            Innertube.addToPlaylist(playlistId, videoIds)
+        }
+    }
 
     override suspend fun createPlaylist(
         session: Session,
         name: String,
         ids: List<String>,
-    ): String = error("YouTube Music playlist creation is not yet implemented")
+    ): String {
+        syncCookie(session)
+        val videoIds = ids.map { YouTubeIds.requireRaw(it, YouTubeIds.Kind.Video) }
+        val rawId =
+            if (client != null) {
+                Innertube.createPlaylist(
+                    title = name,
+                    privacy = PlaylistPrivacy.PRIVATE,
+                    videoIds = videoIds,
+                    httpClient = client,
+                )
+            } else {
+                Innertube.createPlaylist(
+                    title = name,
+                    privacy = PlaylistPrivacy.PRIVATE,
+                    videoIds = videoIds,
+                )
+            }
+        return YouTubeIds.playlistId(rawId)
+    }
 
     override suspend fun setPlaylistCover(session: Session, id: String, jpeg: ByteArray) =
         error("YouTube Music playlist covers are not supported")
 
-    override suspend fun renamePlaylist(session: Session, item: Item, name: String) =
-        error("YouTube Music playlist renaming is not yet implemented")
+    override suspend fun renamePlaylist(session: Session, item: Item, name: String) {
+        syncCookie(session)
+        val playlistId = YouTubeIds.requireRaw(item.id, YouTubeIds.Kind.Playlist).removePrefix("VL")
+        if (client != null) {
+            Innertube.renamePlaylist(playlistId, name, httpClient = client)
+        } else {
+            Innertube.renamePlaylist(playlistId, name)
+        }
+    }
 
-    override suspend fun deleteItem(session: Session, id: String) =
-        error("YouTube Music item deletion is not yet implemented")
+    override suspend fun deleteItem(session: Session, id: String) {
+        syncCookie(session)
+        val parsed =
+            YouTubeIds.parse(id)
+                ?: throw IllegalArgumentException("Expected prefixed YouTube id: $id")
+        when (parsed.kind) {
+            YouTubeIds.Kind.Playlist -> {
+                val rawId = parsed.rawId.removePrefix("VL")
+                if (client != null) Innertube.deletePlaylist(rawId, httpClient = client)
+                else Innertube.deletePlaylist(rawId)
+            }
+            else -> error("YouTube Music only supports deleting playlists: $id")
+        }
+    }
 
-    override suspend fun preferences(session: Session): LibraryPreferences =
-        error("YouTube Music library preferences are not yet implemented")
+    override suspend fun preferences(session: Session): LibraryPreferences {
+        fun readStrings(key: LibraryPreferenceKey): List<String>? {
+            val encoded =
+                PlatformYouTubePreferences.read(session.user.id, YouTubeIds.prefKey(key))
+                    ?: return null
+            return runCatching { wireJson.decodeFromString<List<String>>(encoded) }
+                .getOrDefault(emptyList())
+        }
+        return LibraryPreferences(
+            pinIds = readStrings(LibraryPreferenceKey.Pins).orEmpty(),
+            searchHistoryIds = readStrings(LibraryPreferenceKey.SearchHistory).orEmpty(),
+            librarySections = readStrings(LibraryPreferenceKey.LibrarySections),
+        )
+    }
 
     override suspend fun savePreferences(
         session: Session,
         key: LibraryPreferenceKey,
         values: List<String>,
-    ) = error("YouTube Music library preferences are not yet implemented")
+    ) {
+        PlatformYouTubePreferences.write(
+            userId = session.user.id,
+            prefKey = YouTubeIds.prefKey(key),
+            value = wireJson.encodeToString(values),
+        )
+    }
 
-    override suspend fun suggestLess(session: Session, id: String) =
-        error("YouTube Music suggestLess is not yet implemented")
+    override suspend fun suggestLess(session: Session, id: String) {
+        syncCookie(session)
+        val videoId = YouTubeIds.requireRaw(id, YouTubeIds.Kind.Video)
+        if (client != null) {
+            Innertube.rate(videoId, LikeStatus.DISLIKE, httpClient = client)
+        } else {
+            Innertube.rate(videoId, LikeStatus.DISLIKE)
+        }
+    }
 
-    override suspend fun favorite(session: Session, item: Item, value: Boolean) =
-        error("YouTube Music favorites are not yet implemented")
+    override suspend fun favorite(session: Session, item: Item, value: Boolean) {
+        syncCookie(session)
+        val parsed =
+            YouTubeIds.parse(item.id)
+                ?: throw IllegalArgumentException("Expected prefixed YouTube id: ${item.id}")
+        when (parsed.kind) {
+            YouTubeIds.Kind.Video -> {
+                val status = if (value) LikeStatus.LIKE else LikeStatus.INDIFFERENT
+                if (client != null) Innertube.rate(parsed.rawId, status, httpClient = client)
+                else Innertube.rate(parsed.rawId, status)
+            }
+            YouTubeIds.Kind.Artist -> {
+                if (client != null) {
+                    Innertube.setSubscribed(parsed.rawId, value, httpClient = client)
+                } else {
+                    Innertube.setSubscribed(parsed.rawId, value)
+                }
+            }
+            YouTubeIds.Kind.Album,
+            YouTubeIds.Kind.Playlist -> {
+                val browseId =
+                    if (parsed.kind == YouTubeIds.Kind.Playlist) {
+                        "VL${parsed.rawId.removePrefix("VL")}"
+                    } else {
+                        parsed.rawId
+                    }
+                val page = browse(browseId)
+                val targetPlaylistId =
+                    InnertubeParser.parseLibraryState(page)?.playlistId
+                        ?: InnertubeParser.parseAlbumPlaylistId(page)
+                        ?: parsed.rawId.takeIf { parsed.kind == YouTubeIds.Kind.Playlist }?.removePrefix("VL")
+                        ?: error("Cannot toggle favorite for ${item.id}: missing playlistId")
+                if (client != null) {
+                    Innertube.ratePlaylist(targetPlaylistId, value, httpClient = client)
+                } else {
+                    Innertube.ratePlaylist(targetPlaylistId, value)
+                }
+            }
+            YouTubeIds.Kind.Genre,
+            YouTubeIds.Kind.User ->
+                error("Cannot favorite YouTube item: ${item.id}")
+        }
+    }
+
+    @Volatile
+    internal var signatureTimestampForTest: (suspend (String) -> Int?)? = null
+
+    private val playbackTracker =
+        YouTubePlaybackTracker(
+            httpClient = client,
+            signatureTimestampProvider = { videoId ->
+                signatureTimestampForTest?.invoke(videoId)
+                    ?: StreamResolver.signatureTimestamp(videoId)
+            },
+        )
 
     override suspend fun report(
         session: Session,
@@ -641,7 +789,17 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
         item: Item,
         position: Long,
         paused: Boolean,
-    ) = error("YouTube Music playback reporting is not yet implemented")
+    ) {
+        if (syncCookie(session) == null) return
+        val parsed = YouTubeIds.parse(item.id)
+        if (parsed?.kind != YouTubeIds.Kind.Video) return
+        playbackTracker.report(
+            event = event,
+            videoId = parsed.rawId,
+            positionMs = position,
+            paused = paused,
+        )
+    }
 
     override suspend fun preResolve(
         session: Session,
@@ -679,10 +837,10 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
     }
 
     override suspend fun itemDocument(session: Session, id: String): JsonObject =
-        error("YouTube Music offline itemDocument is not yet implemented")
+        wireJson.encodeToJsonElement(item(session, id)) as JsonObject
 
     override suspend fun lyricDocument(session: Session, id: String): JsonObject =
-        error("YouTube Music offline lyricDocument is not yet implemented")
+        wireJson.encodeToJsonElement(lyrics(session, id)) as JsonObject
 
     override suspend fun offlineItems(
         session: Session,
@@ -693,7 +851,7 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
     ): List<Item> = items(session, type, parent, search, favorites)
 
     override suspend fun offlinePlaylistTracks(session: Session, id: String): List<Item> =
-        error("YouTube Music offline playlist tracks are not yet implemented")
+        playlistTracks(session, id)
 
     override fun artworkUrl(session: Session, item: Item, width: Int): String =
         image(session, item, width)

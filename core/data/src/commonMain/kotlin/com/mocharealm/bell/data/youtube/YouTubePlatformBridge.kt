@@ -22,3 +22,9 @@ expect object YouTubeWebAuth {
 internal expect object PlatformYouTubeRuntime {
     fun ensureInitialized()
 }
+
+internal expect object PlatformYouTubePreferences {
+    fun read(userId: String, prefKey: String): String?
+
+    fun write(userId: String, prefKey: String, value: String)
+}

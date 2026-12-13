@@ -38,3 +38,5 @@ and remain licensed under **GPL-3.0-or-later**.
 | `androidMain/.../youtube/YouTubeAndroidHooks.kt` | `app/src/main/java/com/music/bitchord/data/innertube/AndroidStreamHooks.kt` |
 | `androidMain/.../youtube/YouTubeWebAuth.android.kt` | `app/src/main/java/com/music/bitchord/auth/WebSession.kt` & `YtMusicLoginScreen.kt` |
 | `androidMain/.../youtube/YouTubeLoginActivity.kt` | `app/src/main/java/com/music/bitchord/auth/YtMusicLoginScreen.kt` |
+| `YouTubeLyricsParser.kt` | `shared/src/jvmSharedMain/kotlin/com/music/bitchord/data/lyrics/YouTubeLyrics.kt` |
+| `YouTubePlaybackTracker.kt` | `app/src/main/java/com/music/bitchord/data/innertube/PlaybackTracker.kt` |

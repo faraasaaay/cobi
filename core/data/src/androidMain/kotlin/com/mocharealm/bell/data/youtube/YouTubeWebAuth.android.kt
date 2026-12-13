@@ -7,6 +7,7 @@ import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
 import com.mocharealm.bell.data.youtube.DebugLog as Log
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
@@ -218,4 +219,35 @@ internal actual object PlatformYouTubeRuntime {
     actual fun ensureInitialized() {
         YouTubeAndroidHooks.ensureInitialized()
     }
+}
+
+internal actual object PlatformYouTubePreferences {
+    private val memoryFallback = ConcurrentHashMap<String, String>()
+
+    actual fun read(userId: String, prefKey: String): String? {
+        val ctx = YouTubeWebAuth.appContext
+        val key = scopedKey(userId, prefKey)
+        return if (ctx != null) {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(key, null)
+        } else {
+            memoryFallback[key]
+        }
+    }
+
+    actual fun write(userId: String, prefKey: String, value: String) {
+        val ctx = YouTubeWebAuth.appContext
+        val key = scopedKey(userId, prefKey)
+        if (ctx != null) {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(key, value)
+                .apply()
+        } else {
+            memoryFallback[key] = value
+        }
+    }
+
+    private fun scopedKey(userId: String, prefKey: String): String = "$prefKey::$userId"
+
+    private const val PREFS_NAME = "bell_youtube_library_prefs"
 }

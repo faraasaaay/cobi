@@ -13,3 +13,11 @@ internal actual object PlatformYouTubeRuntime {
         YouTubeDesktopHooks.ensureInitialized()
     }
 }
+
+internal actual object PlatformYouTubePreferences {
+    actual fun read(userId: String, prefKey: String): String? =
+        YouTubeDesktopHooks.readLibraryPreference(userId, prefKey)
+
+    actual fun write(userId: String, prefKey: String, value: String) =
+        YouTubeDesktopHooks.writeLibraryPreference(userId, prefKey, value)
+}

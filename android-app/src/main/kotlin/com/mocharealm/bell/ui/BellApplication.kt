@@ -13,8 +13,6 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.ktor3.KtorNetworkFetcherFactory
-import com.mocharealm.bell.data.network.JellyfinApi
-import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.platform.AndroidAudio
 import com.mocharealm.bell.data.platform.AndroidDiagnosticReporter
 import com.mocharealm.bell.data.platform.AndroidSessionStore
@@ -22,6 +20,8 @@ import com.mocharealm.bell.data.platform.androidClient
 import com.mocharealm.bell.data.storage.MetadataRefreshJob
 import com.mocharealm.bell.data.storage.androidMediaLibrary
 import com.mocharealm.bell.data.youtube.YouTubeAndroidHooks
+import com.mocharealm.bell.data.youtube.YouTubeMusicApi
+import com.mocharealm.bell.data.youtube.repositories
 import com.mocharealm.bell.di.startBell
 import com.mocharealm.bell.ui.service.PlaybackService
 import io.ktor.client.HttpClient
@@ -38,11 +38,7 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
         client = androidClient()
         val diagnostics = AndroidDiagnosticReporter(this)
         diagnostics.initialize()
-        val api =
-            JellyfinApi(
-                client,
-                deviceName = { com.mocharealm.bell.data.platform.androidDeviceName(this) },
-            )
+        val api = YouTubeMusicApi(client)
         val media = androidMediaLibrary(this, client, api, diagnostics)
         val sessionStore = AndroidSessionStore(this)
         startBell(
