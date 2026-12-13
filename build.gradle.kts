@@ -55,6 +55,7 @@ spotless {
             "desktop-app/src/**/*.kt",
             "core/*/src/**/*.kt",
         )
+        targetExclude("core/data/src/**/youtube/**/*.kt")
         licenseHeader("// SPDX-License-Identifier: LicenseRef-Mocha-1.0")
         ktfmt("0.64").kotlinlangStyle()
         trimTrailingWhitespace()
@@ -100,7 +101,10 @@ val bellSourceFiles =
         fileTree("shared/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
         fileTree("desktop-app/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
         fileTree("core/model/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
-        fileTree("core/data/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
+        fileTree("core/data/src") {
+            include("**/*.kt", "**/*.java", "**/*.xml")
+            exclude("**/youtube/**")
+        },
         fileTree("core/playback/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
         file("build.gradle.kts"),
         file("settings.gradle.kts"),

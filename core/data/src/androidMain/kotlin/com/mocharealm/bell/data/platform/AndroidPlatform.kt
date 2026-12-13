@@ -17,6 +17,7 @@ import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.data.playback.AudioRangeReader
 import com.mocharealm.bell.data.playback.StreamingAudioCache
 import com.mocharealm.bell.data.playback.readCompleteFileRange
+import com.mocharealm.bell.data.youtube.Http
 import com.mocharealm.bell.data.storage.decodeStoredSessions
 import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
@@ -49,7 +50,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-fun androidClient() = HttpClient(OkHttp) { configureClient(this) }
+fun androidClient() = HttpClient(OkHttp) {
+    engine {
+        preconfigured = Http.client
+    }
+    configureClient(this)
+}
 
 class AndroidSessionStore(context: Context) : SessionStore, ClientPreferencesStorage {
     private val prefs = context.getSharedPreferences("jellify-session", Context.MODE_PRIVATE)

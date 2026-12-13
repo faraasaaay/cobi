@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.di
 
+import com.mocharealm.bell.data.network.StreamPreResolver
 import com.mocharealm.bell.data.network.networkMusicError
 import com.mocharealm.bell.data.storage.PersistentActiveSessionRepository
 import com.mocharealm.bell.data.storage.PersistentClientPreferencesRepository
@@ -307,7 +308,12 @@ fun bellModule(
             session = { get<ActiveSessionRepository>().current.value },
             nextKey = queue::nextKey,
             contextForQueue = { items, index -> items[index].album },
-            source = { session, item -> media.source(streams, session, item) },
+            source = { session, item ->
+                if (media === NoLocalMediaLibrary && streams is StreamPreResolver) {
+                    streams.preResolve(session, item.id)
+                }
+                media.source(streams, session, item)
+            },
             onQueueChanged = { sameQueue ->
                 if (!sameQueue) queue.clearShuffleOrder()
             },
@@ -353,6 +359,9 @@ fun bellModule(
             isBuffering = { state.value.buffering },
             prefetch = { session, item -> media.prefetch(session, item) },
             prepareTransition = { session, item, key ->
+                if (media === NoLocalMediaLibrary && streams is StreamPreResolver) {
+                    streams.preResolve(session, item.id)
+                }
                 runtime.value.prepareTransition(
                     media.source(streams, session, item),
                     key,

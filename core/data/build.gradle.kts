@@ -41,21 +41,28 @@ kotlin {
             kotlin.exclude("**/MusicAnalysis.kt")
             dependencies {
                 implementation(libs.ktor.client.okhttp)
+                implementation(libs.coroutines.android)
+                api("com.github.MetrolistGroup.innertubex:innertubex:v0.7.0")
+                implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
             }
         }
         jvmMain {
             kotlin.srcDir("src/jvmSharedMain/kotlin")
             dependencies {
                 implementation(libs.ktor.client.cio)
+                implementation(libs.ktor.client.okhttp)
                 implementation(libs.icu4j)
                 implementation(libs.jna)
                 implementation(libs.jna.platform)
+                api("com.github.MetrolistGroup.innertubex:innertubex:v0.7.0")
+                implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
             }
         }
         jvmTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.ktor.client.mock)
             implementation(libs.coroutines.test)
+            implementation("com.squareup.okhttp3:mockwebserver:5.3.2")
         }
     }
 }

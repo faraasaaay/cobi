@@ -2,6 +2,7 @@
 package com.mocharealm.bell.data.storage
 
 import com.mocharealm.bell.data.network.OfflineMediaSource
+import com.mocharealm.bell.data.network.StreamPreResolver
 import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.data.playback.StreamingAudioCache
 import com.mocharealm.bell.data.playback.atomicMediaText
@@ -204,6 +205,7 @@ class FileMediaLibrary(
             }
             val delivery = audioDelivery
             val quality = if (isCellular()) delivery.cellular else delivery.wifi
+            (streams as? StreamPreResolver)?.preResolve(session, item.id, quality)
             val source = audioSource(streams, session, item, quality)
             audioCache.completed(source)?.let {
                 return@withContext source.copy(url = it.toURI().toString())
@@ -699,6 +701,7 @@ class FileMediaLibrary(
                         val imported =
                             quality == AudioQuality.Original && legacyImport(s, record.item, target)
                         if (!imported) {
+                            (api as? StreamPreResolver)?.preResolve(s, record.item.id, quality)
                             val entry = audioCache.entry(audioSource(api, s, record.item, quality))
                             entry.acquire()
                             try {

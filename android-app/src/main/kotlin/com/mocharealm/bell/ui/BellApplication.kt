@@ -21,6 +21,7 @@ import com.mocharealm.bell.data.platform.AndroidSessionStore
 import com.mocharealm.bell.data.platform.androidClient
 import com.mocharealm.bell.data.storage.MetadataRefreshJob
 import com.mocharealm.bell.data.storage.androidMediaLibrary
+import com.mocharealm.bell.data.youtube.YouTubeAndroidHooks
 import com.mocharealm.bell.di.startBell
 import com.mocharealm.bell.ui.service.PlaybackService
 import io.ktor.client.HttpClient
@@ -33,6 +34,7 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        YouTubeAndroidHooks.register(this)
         client = androidClient()
         val diagnostics = AndroidDiagnosticReporter(this)
         diagnostics.initialize()

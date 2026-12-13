@@ -98,6 +98,7 @@ fun configureClient(config: HttpClientConfig<*>) =
             requestTimeoutMillis = 30_000
             connectTimeoutMillis = 10_000
         }
+        configurePlatformMediaClient(this)
     }
 
 class JellyfinApi(val client: HttpClient, private val deviceName: () -> String = { "Bell" }) :
