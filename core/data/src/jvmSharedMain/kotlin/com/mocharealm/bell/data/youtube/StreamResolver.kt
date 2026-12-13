@@ -611,7 +611,8 @@ object StreamResolver {
 
     /** The headers a media fetch for [url] must carry to match whoever minted it. */
     fun mediaHeadersFor(url: String): Map<String, String> =
-        InnerTubeXResolver.headersFor(url) ?: PlayerClient.forStreamUrl(url).mediaHeaders()
+        InnerTubeXResolver.headersFor(url)?.takeIf { it.isNotEmpty() }
+            ?: PlayerClient.forStreamUrl(url).mediaHeaders()
 
     private const val INNERTUBEX_ATTEMPTS = 3
 

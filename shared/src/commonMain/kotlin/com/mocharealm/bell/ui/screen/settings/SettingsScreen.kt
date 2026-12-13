@@ -47,6 +47,8 @@ internal data class SettingsScreenActions(
     val account: AccountSettingsActions,
     val supportsCellularDelivery: Boolean,
     val supportsDownloadOptimization: Boolean,
+    val isYouTubeAccount: Boolean = false,
+    val isGuestAccount: () -> Boolean = { false },
 )
 
 @Composable
@@ -214,6 +216,8 @@ internal fun SettingsScreen(
                                 navigateTo,
                                 actions.logout,
                                 canManageDevices = state.canManageDevices,
+                                isYouTube = actions.isYouTubeAccount,
+                                isGuest = actions.isGuestAccount(),
                             )
 
                         Routes.SettingsPersonalInformation ->

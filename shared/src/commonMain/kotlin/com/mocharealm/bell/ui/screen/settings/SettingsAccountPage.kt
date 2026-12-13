@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.account
 import com.mocharealm.bell.resources.cancel
+import com.mocharealm.bell.resources.guest_mode
 import com.mocharealm.bell.resources.name
 import com.mocharealm.bell.resources.settings_account_sign_out_title
 import com.mocharealm.bell.resources.settings_addresses
@@ -32,7 +33,10 @@ import com.mocharealm.bell.resources.settings_quick_connect_authorize
 import com.mocharealm.bell.resources.settings_quick_connect_code
 import com.mocharealm.bell.resources.settings_quick_connect_hint
 import com.mocharealm.bell.resources.settings_server
+import com.mocharealm.bell.resources.sign_in_with_google
 import com.mocharealm.bell.resources.sign_out
+import com.mocharealm.bell.resources.switch_google_account
+import com.mocharealm.bell.resources.switch_youtube_channel
 import com.mocharealm.bell.ui.composables.BellField
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicText
@@ -56,6 +60,8 @@ internal fun AccountSettings(
     navigate: (String) -> Unit,
     signOut: () -> Unit,
     canManageDevices: Boolean,
+    isYouTube: Boolean = false,
+    isGuest: Boolean = false,
 ) {
     val title = stringResource(Res.string.account)
     val personalInformation = stringResource(Res.string.settings_personal_information)
@@ -66,7 +72,12 @@ internal fun AccountSettings(
     val signOut = stringResource(Res.string.sign_out)
     val signOutTitle = stringResource(Res.string.settings_account_sign_out_title)
     val cancel = stringResource(Res.string.cancel)
+    val signInGoogle = stringResource(Res.string.sign_in_with_google)
+    val switchChannel = stringResource(Res.string.switch_youtube_channel)
+    val switchAccount = stringResource(Res.string.switch_google_account)
+    val guestMode = stringResource(Res.string.guest_mode)
     var confirmSignOut by remember { mutableStateOf(false) }
+    val operation = rememberSettingsAccountOperation()
 
     MusicPage(title, largeTitle = false, horizontalInset = 20.dp, alwaysShowTopBarTitle = true) {
         item(key = "account-content") {
@@ -78,57 +89,101 @@ internal fun AccountSettings(
                     SettingsAvatar(name, avatarUrl, avatarDescription, 128.dp)
                     Spacer(Modifier.height(10.dp))
                     MusicText(name, 34, foreground, FontWeight.Bold)
-                    MusicText(serverName, 16, secondary, lines = 1)
+                    MusicText(if (isGuest) guestMode else serverName, 16, secondary, lines = 1)
                 }
-                SettingsGroup(groupColor) {
-                    SettingsNavigationRow(
-                        personalInformation,
-                        "person.crop.circle",
-                        Color(0xFF8E8E93),
-                        foreground,
-                        secondary,
-                        showTopSeparator = false,
-                    ) {
-                        navigate(Routes.SettingsPersonalInformation)
+                if (isYouTube) {
+                    if (isGuest) {
+                        SettingsGroup(groupColor) {
+                            SettingsActionRow(
+                                signInGoogle,
+                                MusicAccent,
+                                showTopSeparator = false,
+                            ) {
+                                if (!operation.running) {
+                                    operation.clearError()
+                                    operation.run { account.signInWithYouTube() }
+                                }
+                            }
+                        }
+                    } else {
+                        SettingsGroup(groupColor) {
+                            SettingsNavigationRow(
+                                switchChannel,
+                                "person.crop.circle",
+                                Color(0xFF007AFF),
+                                foreground,
+                                secondary,
+                                showTopSeparator = false,
+                                enabled = !operation.running,
+                            ) {
+                                operation.clearError()
+                                operation.run { account.switchYouTubeChannel() }
+                            }
+                            SettingsDivider(dark)
+                            SettingsNavigationRow(
+                                switchAccount,
+                                "arrow.triangle.2.circlepath",
+                                MusicAccent,
+                                foreground,
+                                secondary,
+                                enabled = !operation.running,
+                            ) {
+                                operation.clearError()
+                                operation.run { account.signInWithYouTube() }
+                            }
+                        }
                     }
-                    SettingsDivider(dark)
-                    QuickConnectActionRow(quickConnect, account, foreground, secondary)
-                    SettingsDivider(dark)
-                    SettingsNavigationRow(
-                        devices,
-                        "laptopcomputer.and.iphone",
-                        Color(0xFF8E8E93),
-                        foreground,
-                        secondary,
-                        enabled = canManageDevices,
-                    ) {
-                        navigate(Routes.settingsInfo(Routes.SettingsAccount, "devices"))
+                } else {
+                    SettingsGroup(groupColor) {
+                        SettingsNavigationRow(
+                            personalInformation,
+                            "person.crop.circle",
+                            Color(0xFF8E8E93),
+                            foreground,
+                            secondary,
+                            showTopSeparator = false,
+                        ) {
+                            navigate(Routes.SettingsPersonalInformation)
+                        }
+                        SettingsDivider(dark)
+                        QuickConnectActionRow(quickConnect, account, foreground, secondary)
+                        SettingsDivider(dark)
+                        SettingsNavigationRow(
+                            devices,
+                            "laptopcomputer.and.iphone",
+                            Color(0xFF8E8E93),
+                            foreground,
+                            secondary,
+                            enabled = canManageDevices,
+                        ) {
+                            navigate(Routes.settingsInfo(Routes.SettingsAccount, "devices"))
+                        }
                     }
-                }
-                SettingsGroup(groupColor) {
-                    SettingsValueRow(
-                        serverTitle,
-                        serverName,
-                        foreground,
-                        secondary,
-                        disclosure = true,
-                        showTopSeparator = false,
-                        onClick = {
-                            navigate(Routes.settingsInfo(Routes.SettingsAccount, "server-name"))
-                        },
-                    )
-                    SettingsDivider(dark)
-                    SettingsValueRow(
-                        addresses,
-                        server,
-                        foreground,
-                        secondary,
-                        multiline = true,
-                        disclosure = true,
-                        onClick = {
-                            navigate(Routes.settingsInfo(Routes.SettingsAccount, "server-address"))
-                        },
-                    )
+                    SettingsGroup(groupColor) {
+                        SettingsValueRow(
+                            serverTitle,
+                            serverName,
+                            foreground,
+                            secondary,
+                            disclosure = true,
+                            showTopSeparator = false,
+                            onClick = {
+                                navigate(Routes.settingsInfo(Routes.SettingsAccount, "server-name"))
+                            },
+                        )
+                        SettingsDivider(dark)
+                        SettingsValueRow(
+                            addresses,
+                            server,
+                            foreground,
+                            secondary,
+                            multiline = true,
+                            disclosure = true,
+                            onClick = {
+                                navigate(Routes.settingsInfo(Routes.SettingsAccount, "server-address"))
+                            },
+                        )
+                    }
                 }
                 SettingsGroup(groupColor) {
                     SettingsActionRow(
@@ -142,6 +197,21 @@ internal fun AccountSettings(
             }
         }
     }
+
+    SettingsAlertDialog(
+        onDismissRequest = { operation.clearError() },
+        title = title,
+        message = operation.error?.displayText(),
+        visible = operation.error != null,
+        buttons =
+            listOf(
+                SettingsAlertAction(
+                    cancel,
+                    { operation.clearError() },
+                    SettingsAlertActionRole.Cancel,
+                )
+            ),
+    )
 
     SettingsAlertDialog(
         onDismissRequest = { confirmSignOut = false },

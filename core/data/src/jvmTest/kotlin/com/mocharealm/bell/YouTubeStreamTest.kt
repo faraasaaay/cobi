@@ -328,4 +328,14 @@ class YouTubeStreamTest {
         assertTrue(!dump.contains("SECRET_POT"))
         assertTrue(!dump.contains("SECRET_SIG"))
     }
+
+    @Test
+    fun mediaHeadersForVisionOsSuppliesUserAgentFallback() {
+        val visionUrl =
+            "https://rr2---sn-4pcxg1vox-jjwl.googlevideo.com/videoplayback?c=VISIONOS&itag=251"
+        val headers = StreamResolver.mediaHeadersFor(visionUrl)
+        assertTrue(headers.isNotEmpty())
+        assertTrue(headers.containsKey("User-Agent"))
+        assertTrue(headers.getValue("User-Agent").isNotBlank())
+    }
 }

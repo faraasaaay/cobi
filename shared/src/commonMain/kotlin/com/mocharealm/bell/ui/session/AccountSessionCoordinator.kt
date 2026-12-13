@@ -22,9 +22,9 @@ class AccountSessionCoordinator(
     private var logoutJob: Job? = null
     private val assistJob = connections?.let { scope.launch { it.watch() } }
     private val collectorJob: Job = scope.launch {
-        var previousIdentity: Pair<String, String>? = null
+        var previousIdentity: Triple<String, String, String>? = null
         sessions.current.collect { current ->
-            val identity = current?.let { it.server to it.token }
+            val identity = current?.let { Triple(it.server, it.token, it.user.id) }
             if (identity != previousIdentity) {
                 onIdentityChanged(current)
                 connectListening(current)

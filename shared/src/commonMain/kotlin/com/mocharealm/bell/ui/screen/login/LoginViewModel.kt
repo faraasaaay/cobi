@@ -24,6 +24,10 @@ sealed interface LoginIntent {
 
     data object Submit : LoginIntent
 
+    data object SignInWithYouTube : LoginIntent
+
+    data object ContinueAsGuest : LoginIntent
+
     data class Login(val server: String, val user: String, val password: String) : LoginIntent
 }
 
@@ -32,6 +36,8 @@ class LoginViewModel(
     private val mapError: (Exception) -> MusicError,
     val inactive: StateFlow<List<Session>> = MutableStateFlow(emptyList()),
     private val resume: suspend (Session) -> Unit = {},
+    private val continueAsGuest: (suspend () -> Unit)? = null,
+    val isYouTubeAuth: Boolean = continueAsGuest != null,
 ) : FeatureViewModel<LoginIntent>() {
     private val formMutable = MutableStateFlow(LoginForm())
     val form: StateFlow<LoginForm> = formMutable
@@ -58,6 +64,15 @@ class LoginViewModel(
             LoginIntent.Submit -> {
                 submit(current.server, current.user, current.password)
                 formMutable.value = current.copy(password = "")
+                return
+            }
+            LoginIntent.SignInWithYouTube -> {
+                submit("https://music.youtube.com", "", "")
+                return
+            }
+            LoginIntent.ContinueAsGuest -> {
+                val guest = continueAsGuest ?: return
+                runLogin { guest() }
                 return
             }
             else -> Unit

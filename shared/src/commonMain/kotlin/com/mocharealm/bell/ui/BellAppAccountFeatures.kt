@@ -3,6 +3,7 @@ package com.mocharealm.bell.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import com.mocharealm.bell.data.network.YouTubeAccountProvider
 import com.mocharealm.bell.data.network.networkMusicError
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.Session
@@ -66,6 +67,7 @@ internal fun rememberBellAppAccountFeatures(
         rememberFeatureViewModel(sessions) {
             ClientPreferencesViewModel(clientPreferences, playback, runtime)
         }
+    val ytAccount = repositories.account as? YouTubeAccountProvider
     val accountActions = remember {
         AccountSettingsActions(
             repositories.account,
@@ -89,6 +91,11 @@ internal fun rememberBellAppAccountFeatures(
             account = accountActions,
             supportsCellularDelivery = media.supportsCellularDelivery,
             supportsDownloadOptimization = media.supportsDownloadOptimization,
+            isYouTubeAccount = ytAccount != null,
+            isGuestAccount = {
+                val active = sessions.current.value
+                active != null && ytAccount?.isGuestSession(active) == true
+            },
         )
     }
     val accountAvatar = remember {
@@ -129,6 +136,11 @@ internal fun rememberBellAppAccountFeatures(
                 mapError = ::networkMusicError,
                 inactive = connections.inactive,
                 resume = accountActions::switchServer,
+                continueAsGuest = ytAccount?.let { yt ->
+                    {
+                        sessions.setCurrent(yt.guestSession(deviceId))
+                    }
+                },
             )
         }
     return BellAppAccountFeatures(

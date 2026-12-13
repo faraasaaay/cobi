@@ -3,6 +3,7 @@ package com.mocharealm.bell.data.youtube
 
 import com.mocharealm.bell.data.network.OfflineMediaSource
 import com.mocharealm.bell.data.network.StreamPreResolver
+import com.mocharealm.bell.data.network.YouTubeAccountProvider
 import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.data.youtube.YouTubeMapper.toBellItem
 import com.mocharealm.bell.data.youtube.YouTubeMapper.toBellItems
@@ -52,6 +53,7 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
     PlaybackRepository,
     OfflineMediaSource,
     StreamPreResolver,
+    YouTubeAccountProvider,
     SyncPlayRepository by NoopSyncPlayRepository {
 
     /**
@@ -136,7 +138,7 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
 
     fun guestSession(
         deviceId: String,
-        server: String = YOUTUBE_MUSIC_ORIGIN,
+        server: String,
     ): Session =
         Session(
             server = normalizeServer(server),
@@ -146,6 +148,27 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
             serverName = YOUTUBE_SERVER_NAME,
             serverId = YOUTUBE_SERVER_ID,
         )
+
+    override fun guestSession(deviceId: String): Session =
+        guestSession(deviceId = deviceId, server = YOUTUBE_MUSIC_ORIGIN)
+
+    override suspend fun switchChannel(session: Session): Session {
+        val cookie = syncCookie(session)
+            ?: return login(YOUTUBE_MUSIC_ORIGIN, "", "", session.deviceId)
+        val captured = YouTubeWebAuth.captureSession(initialCookie = cookie)
+        return loginWithCookie(
+            cookie = captured.cookie,
+            deviceId = session.deviceId,
+            server = session.server,
+            captured = captured,
+        )
+    }
+
+    override fun isGuestSession(session: Session): Boolean =
+        session.token.isBlank() || session.token == GUEST_TOKEN
+
+    override fun isYouTubeSession(session: Session): Boolean =
+        session.serverId == YOUTUBE_SERVER_ID
 
     override suspend fun serverName(session: Session): String = YOUTUBE_SERVER_NAME
 

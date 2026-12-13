@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.settings
 
+import com.mocharealm.bell.data.network.YouTubeAccountProvider
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.AccountRepository
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
@@ -40,6 +41,19 @@ internal class AccountSettingsActions(
     suspend fun addServer(address: String, username: String, password: String) {
         val previous = session()
         val next = account.login(address, username, password, previous.deviceId)
+        switchSession(previous, next)
+    }
+
+    suspend fun signInWithYouTube() {
+        val previous = session()
+        val next = account.login("https://music.youtube.com", "", "", previous.deviceId)
+        switchSession(previous, next)
+    }
+
+    suspend fun switchYouTubeChannel() {
+        val yt = account as? YouTubeAccountProvider ?: return
+        val previous = session()
+        val next = yt.switchChannel(previous)
         switchSession(previous, next)
     }
 
