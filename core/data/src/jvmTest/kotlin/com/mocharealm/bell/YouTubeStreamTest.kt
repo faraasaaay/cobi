@@ -330,6 +330,24 @@ class YouTubeStreamTest {
     }
 
     @Test
+    fun appDebugLogSeedPrependsAndRedactsSecrets() {
+        AppDebugLog.clear()
+        AppDebugLog.d("LiveTag", "live line")
+        AppDebugLog.seed(
+            listOf(
+                "0.000 E/Crash: IllegalStateException at https://example.com?token=CRASH_SECRET&sig=BAD_SIG",
+            )
+        )
+        val dump = AppDebugLog.dump()
+        val lines = dump.lines()
+        assertTrue(lines.first().contains("token=<redacted>"))
+        assertTrue(lines.first().contains("sig=<redacted>"))
+        assertTrue(!dump.contains("CRASH_SECRET"))
+        assertTrue(!dump.contains("BAD_SIG"))
+        assertTrue(lines.last().contains("live line"))
+    }
+
+    @Test
     fun mediaHeadersForVisionOsSuppliesUserAgentFallback() {
         val visionUrl =
             "https://rr2---sn-4pcxg1vox-jjwl.googlevideo.com/videoplayback?c=VISIONOS&itag=251"

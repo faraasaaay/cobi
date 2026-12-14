@@ -52,6 +52,12 @@ object AppDebugLog {
 
     fun dump(): String = entries.value.joinToString("\n")
 
+    fun seed(initialLines: List<String>) {
+        if (initialLines.isEmpty()) return
+        val clean = initialLines.map { redact(it).replace('\n', ' ').take(400) }
+        entries.update { current -> (clean + current).takeLast(MAX_LINES) }
+    }
+
     fun clear() {
         entries.value = emptyList()
     }

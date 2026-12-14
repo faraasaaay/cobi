@@ -58,17 +58,8 @@ class YouTubeLoginActivity : Activity() {
         val disabledPillColor = if (dark) Color.parseColor("#2C2C2E") else Color.parseColor("#E5E5EA")
         val accentColor = Color.parseColor("#FF2D55")
 
-        window.setDecorFitsSystemWindows(false)
         window.statusBarColor = headerColor
         window.navigationBarColor = bgColor
-        window.insetsController?.setSystemBarsAppearance(
-            if (dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-        )
-        window.insetsController?.setSystemBarsAppearance(
-            if (dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
-        )
 
         fun dp(value: Int): Int =
             TypedValue.applyDimension(
@@ -181,38 +172,45 @@ class YouTubeLoginActivity : Activity() {
 
         var pageReady = false
 
-        val browser = WebView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
-            )
-            if (initialCookie.isNullOrBlank()) {
-                clearCache(true)
-                clearHistory()
-                clearFormData()
-            }
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            webChromeClient = object : WebChromeClient() {
-                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                    progressBar.progress = newProgress
-                    progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+        val browser = runCatching {
+            WebView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f,
+                )
+                if (initialCookie.isNullOrBlank()) {
+                    clearCache(true)
+                    clearHistory()
+                    clearFormData()
                 }
-            }
-            webViewClient = object : WebViewClient() {
-                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    subtitleView.setTextColor(textSecondary)
-                    subtitleView.text = defaultSubtitle
-                    pageReady = url?.startsWith(YouTubeWebAuth.MUSIC_ORIGIN) == true
-                    updateConfirmButton(ready = pageReady, checking = false)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                webChromeClient = object : WebChromeClient() {
+                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                        progressBar.progress = newProgress
+                        progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                    }
                 }
+                webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                        subtitleView.setTextColor(textSecondary)
+                        subtitleView.text = defaultSubtitle
+                        pageReady = url?.startsWith(YouTubeWebAuth.MUSIC_ORIGIN) == true
+                        updateConfirmButton(ready = pageReady, checking = false)
+                    }
 
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    pageReady = url?.startsWith(YouTubeWebAuth.MUSIC_ORIGIN) == true
-                    updateConfirmButton(ready = pageReady, checking = false)
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        pageReady = url?.startsWith(YouTubeWebAuth.MUSIC_ORIGIN) == true
+                        updateConfirmButton(ready = pageReady, checking = false)
+                    }
                 }
             }
+        }.getOrElse { error ->
+            DebugLog.e("Auth", "WebView initialization failed in YouTubeLoginActivity", error)
+            YouTubeWebAuth.cancelCapture("Android WebView failed to open: ${error.message ?: error::class.simpleName}")
+            finish()
+            return
         }
 
         confirmButton.setOnClickListener {
@@ -234,31 +232,45 @@ class YouTubeLoginActivity : Activity() {
         }
 
         root.setOnApplyWindowInsetsListener { _, insets ->
-            val bars = insets.getInsets(WindowInsets.Type.systemBars())
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
             headerContainer.setPadding(bars.left, bars.top, bars.right, 0)
             browser.setPadding(bars.left, 0, bars.right, bars.bottom)
             insets
         }
 
-        val callback = OnBackInvokedCallback {
-            val view = webView
-            if (view != null && view.canGoBack()) {
-                view.goBack()
-            } else {
-                YouTubeWebAuth.cancelCapture()
-                finish()
+        runCatching {
+            val callback = OnBackInvokedCallback {
+                val view = webView
+                if (view != null && view.canGoBack()) {
+                    view.goBack()
+                } else {
+                    YouTubeWebAuth.cancelCapture()
+                    finish()
+                }
             }
+            backCallback = callback
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback,
+            )
         }
-        backCallback = callback
-        onBackInvokedDispatcher.registerOnBackInvokedCallback(
-            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-            callback,
-        )
 
         webView = browser
         root.addView(headerContainer)
         root.addView(browser)
         setContentView(root)
+
+        runCatching {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.setSystemBarsAppearance(
+                if (dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+            )
+            window.insetsController?.setSystemBarsAppearance(
+                if (dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+            )
+        }
 
         val targetUrl =
             if (initialCookie.isNullOrBlank()) {

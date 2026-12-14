@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -245,7 +246,8 @@ object InnerTubeXResolver {
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
         // Premium's rung is ~256kbps; a ceiling under that couldn't keep it.
         val premiumOpus = premium && !requireM4a && maxKbps >= PREMIUM_OPUS_KBPS
-        val stream = extractor.extract(
+        val stream = withTimeoutOrNull(EXTRACT_TIMEOUT_MS) {
+            extractor.extract(
             videoId = videoId,
             hints = ContentHints(isUploaded = true.takeIf { uploaded })
                 .withPremium(premiumOpus)
@@ -258,7 +260,15 @@ object InnerTubeXResolver {
                 else -> AudioQuality.AUTO
             },
             clientPlaybackNonce = generateClientPlaybackNonce(),
-        ) ?: return null
+            )
+        } ?: run {
+            TrackLog.w(
+                TAG,
+                "InnerTubeX returned no usable stream within ${EXTRACT_TIMEOUT_MS}ms for $videoId",
+                about = videoId,
+            )
+            return null
+        }
         check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
         val mime = stream.mimeType.orEmpty()
         val extracted = Extracted(
@@ -319,7 +329,8 @@ object InnerTubeXResolver {
         innerTube.cookie = Innertube.cookie
         innerTube.visitorData = Innertube.ensureVisitorData()
         innerTube.locale = YouTubeLocale(gl = Innertube.currentRegion, hl = Innertube.currentLanguage)
-        val stream = extractor.extract(
+        val stream = withTimeoutOrNull(EXTRACT_TIMEOUT_MS) {
+            extractor.extract(
             videoId = videoId,
             hints = ContentHints(
                 isAgeRestricted = true.takeIf { ageRestricted },
@@ -329,7 +340,15 @@ object InnerTubeXResolver {
             excludedClients = excludedFor(videoId) + skipClients,
             audioQuality = AudioQuality.LOW,
             clientPlaybackNonce = generateClientPlaybackNonce(),
-        ) ?: return null
+            )
+        } ?: run {
+            TrackLog.w(
+                TAG,
+                "InnerTubeX returned no usable stream within ${EXTRACT_TIMEOUT_MS}ms for $videoId",
+                about = videoId,
+            )
+            return null
+        }
         // A live broadcast's video-only URL is a window that ends in seconds,
         // like its audio one; no picture beats a frozen one.
         val url = stream.videoUrl?.takeUnless(StreamResolver::isLiveUrl) ?: return null
@@ -420,5 +439,7 @@ object InnerTubeXResolver {
     private const val MAX_REMEMBERED = 64
     /** Off the cold-start path; the first tap on a track is rarely sooner. */
     private const val WARM_DELAY_MS = 2_000L
+    /** Bounds hung cipher fallbacks so [StreamResolver] can reach NewPipe instead of stalling. */
+    private const val EXTRACT_TIMEOUT_MS = 15_000L
     private const val KEPT_PLAYERS = 3
 }

@@ -33,6 +33,11 @@
         <activity
             android:name="com.mocharealm.bell.data.youtube.YouTubeLoginActivity"
             android:exported="false" />
+        <activity
+            android:name="com.mocharealm.bell.ui.YouTubeSignInActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name="com.mocharealm.bell.ui.service.PlaybackService"

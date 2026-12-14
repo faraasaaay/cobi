@@ -34,7 +34,11 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        YouTubeAndroidHooks.init(this, debugLogging = true)
+        YouTubeAndroidHooks.init(
+            this,
+            debugLogging = true,
+            signInActivity = YouTubeSignInActivity::class.java,
+        )
         client = androidClient()
         val diagnostics = AndroidDiagnosticReporter(this)
         diagnostics.initialize()

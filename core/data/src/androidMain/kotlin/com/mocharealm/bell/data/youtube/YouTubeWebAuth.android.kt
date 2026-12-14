@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.mocharealm.bell.data.youtube
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebView
 import com.mocharealm.bell.data.youtube.DebugLog as Log
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -95,14 +97,21 @@ object BrowserSession {
 
 actual object YouTubeWebAuth {
     private const val TAG = "BitChord"
-    internal const val MUSIC_ORIGIN = "https://music.youtube.com"
-    internal const val LOGIN_URL =
+    const val EXTRA_INITIAL_COOKIE = "initial_cookie"
+    const val MUSIC_ORIGIN = "https://music.youtube.com"
+    const val LOGIN_URL =
         "https://accounts.google.com/ServiceLogin" +
             "?ltmpl=music&service=youtube&prompt=select_account" +
             "&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 
     @Volatile
     internal var appContext: Context? = null
+
+    @Volatile
+    internal var currentActivity: WeakReference<Activity>? = null
+
+    @Volatile
+    var signInActivityClass: Class<out Activity> = YouTubeLoginActivity::class.java
 
     private val captureMutex = Mutex()
 
@@ -111,19 +120,26 @@ actual object YouTubeWebAuth {
 
     actual suspend fun captureSession(initialCookie: String?): CapturedGoogleSession =
         captureMutex.withLock {
-            val context = checkNotNull(appContext) {
-                "YouTubeAndroidHooks.register(context) must be called before Android WebView sign-in"
-            }
+            val hostActivity = currentActivity?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+            val launchContext =
+                hostActivity
+                    ?: checkNotNull(appContext) {
+                        "YouTubeAndroidHooks.register(context) must be called before Android WebView sign-in"
+                    }
             val deferred = CompletableDeferred<CapturedGoogleSession>()
             activeCapture = deferred
             try {
-                val intent = Intent(context, YouTubeLoginActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val target = signInActivityClass
+                Log.d("Auth", "starting ${target.simpleName} (hostActivity=${hostActivity != null})")
+                val intent = Intent(launchContext, target).apply {
+                    if (hostActivity == null) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                     if (!initialCookie.isNullOrBlank()) {
-                        putExtra(YouTubeLoginActivity.EXTRA_INITIAL_COOKIE, initialCookie)
+                        putExtra(EXTRA_INITIAL_COOKIE, initialCookie)
                     }
                 }
-                context.startActivity(intent)
+                launchContext.startActivity(intent)
                 deferred.await()
             } finally {
                 activeCapture = null
@@ -134,15 +150,25 @@ actual object YouTubeWebAuth {
         BrowserSession.clearGoogleCookies()
     }
 
-    internal fun completeCapture(session: CapturedGoogleSession) {
+    fun prepareBrowserCookies(initialCookie: String?) {
+        if (initialCookie.isNullOrBlank()) {
+            BrowserSession.clearGoogleCookies()
+        } else {
+            BrowserSession.installGoogleCookies(initialCookie)
+        }
+    }
+
+    fun completeCapture(session: CapturedGoogleSession) {
+        Log.d("Auth", "completed Google WebView session capture")
         activeCapture?.complete(session)
     }
 
-    internal fun cancelCapture(reason: String = "YouTube Music sign-in cancelled") {
+    fun cancelCapture(reason: String = "YouTube Music sign-in cancelled") {
+        Log.d("Auth", "cancelled Google WebView sign-in: $reason")
         activeCapture?.cancel(CancellationException(reason))
     }
 
-    internal fun captureFromWebView(
+    fun captureFromWebView(
         view: WebView,
         onCaptured: (CapturedGoogleSession) -> Unit,
         onUnavailable: () -> Unit,

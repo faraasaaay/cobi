@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.mocharealm.bell.data.youtube
 
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.webkit.CookieManager
 import com.mocharealm.bell.data.youtube.potoken.PoTokenGenerator
 import com.mocharealm.bell.data.youtube.potoken.PoTokenWebView
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -35,6 +39,7 @@ private class AndroidYouTubeConfigStore(
  */
 object YouTubeAndroidHooks {
     private val initialized = AtomicBoolean(false)
+    private val lifecycleRegistered = AtomicBoolean(false)
 
     @Volatile
     private var registeredContext: Context? = null
@@ -43,10 +48,36 @@ object YouTubeAndroidHooks {
      * Registers [context] and platform hooks without eagerly starting network prewarm.
      * Call from [android.app.Application.onCreate].
      */
-    fun register(context: Context, debugLogging: Boolean = false) {
+    fun register(
+        context: Context,
+        debugLogging: Boolean = false,
+        signInActivity: Class<out Activity>? = null,
+    ) {
         val app = context.applicationContext
         registeredContext = app
         YouTubeWebAuth.appContext = app
+        if (signInActivity != null) {
+            YouTubeWebAuth.signInActivityClass = signInActivity
+        }
+        if (app is Application && lifecycleRegistered.compareAndSet(false, true)) {
+            app.registerActivityLifecycleCallbacks(
+                object : Application.ActivityLifecycleCallbacks {
+                    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+                    override fun onActivityStarted(activity: Activity) = Unit
+                    override fun onActivityResumed(activity: Activity) {
+                        YouTubeWebAuth.currentActivity = WeakReference(activity)
+                    }
+                    override fun onActivityPaused(activity: Activity) {
+                        if (YouTubeWebAuth.currentActivity?.get() === activity) {
+                            YouTubeWebAuth.currentActivity = null
+                        }
+                    }
+                    override fun onActivityStopped(activity: Activity) = Unit
+                    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+                    override fun onActivityDestroyed(activity: Activity) = Unit
+                }
+            )
+        }
         MonotonicClock.nowMs = SystemClock::elapsedRealtime
         InnerTubeXResolver.debugLogging = debugLogging
         if (debugLogging) {
@@ -65,8 +96,12 @@ object YouTubeAndroidHooks {
      * Initializes [InnerTubeXResolver] immediately with an Android [SharedPreferences]
      * [InnerTubeXResolver.ConfigStore] and BotGuard [PoTokenGenerator].
      */
-    fun init(context: Context, debugLogging: Boolean = false) {
-        register(context, debugLogging)
+    fun init(
+        context: Context,
+        debugLogging: Boolean = false,
+        signInActivity: Class<out Activity>? = null,
+    ) {
+        register(context, debugLogging, signInActivity)
         ensureInitialized()
     }
 

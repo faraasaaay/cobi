@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import com.mocharealm.bell.domain.repository.AppDebugLog
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.foundation.audio.AudioEngine
@@ -18,6 +19,7 @@ class AndroidDiagnosticReporter(context: Context) : DiagnosticReporter {
     private val appContext = context.applicationContext
     private val directory = File(appContext.filesDir, "diagnostics")
     private val currentLog = File(directory, "application-0.jsonl")
+    private val lastCrashFile = File(directory, "last-crash.txt")
     private val version =
         runCatching {
             appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
@@ -25,9 +27,25 @@ class AndroidDiagnosticReporter(context: Context) : DiagnosticReporter {
             .getOrNull() ?: "unknown"
 
     fun initialize() {
+        seedPreviousCrashLog()
         recordPreviousExit()
         installUncaughtExceptionHandler()
         record(DiagnosticCode.ApplicationStarted)
+    }
+
+    private fun seedPreviousCrashLog() {
+        runCatching {
+            if (!lastCrashFile.isFile) return
+            val lines = lastCrashFile.readLines().filter { it.isNotBlank() }.take(40)
+            lastCrashFile.delete()
+            if (lines.isNotEmpty()) {
+                AppDebugLog.seed(
+                    listOf("0.000 E/Crash: === Previous Uncaught Crash ===") +
+                        lines.map { "0.000 E/Crash: $it" } +
+                        listOf("0.000 E/Crash: === End Previous Crash ===")
+                )
+            }
+        }
     }
 
     private fun recordPreviousExit() {
@@ -60,6 +78,15 @@ class AndroidDiagnosticReporter(context: Context) : DiagnosticReporter {
     private fun installUncaughtExceptionHandler() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                directory.mkdirs()
+                val text =
+                    buildString {
+                        appendLine("thread=${thread.name} exception=${error.javaClass.name}")
+                        append(error.stackTraceToString())
+                    }
+                lastCrashFile.writeText(text)
+            }
             runCatching { record(DiagnosticCode.UncaughtJvmException, error.javaClass.name) }
             if (previous != null) previous.uncaughtException(thread, error)
             else
