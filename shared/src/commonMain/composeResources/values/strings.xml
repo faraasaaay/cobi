@@ -344,6 +344,11 @@
     <string name="sign_in_with_cookie_subtitle">Paste a YouTube Music session cookie</string>
     <string name="cookie_header_hint">Cookie header (must include SAPISID)</string>
     <string name="saved_accounts">Saved Accounts</string>
+    <string name="use_another_google_account">Use Another Google Account</string>
+    <string name="use_another_google_account_subtitle">Sign in with a new Google account</string>
+    <string name="choose_youtube_channel">Choose Channel</string>
+    <string name="choose_in_browser">Choose in Browser</string>
+    <string name="remove_saved_account">Remove</string>
     <string name="switch_youtube_channel">Switch YouTube Channel</string>
     <string name="switch_google_account">Switch Google Account</string>
     <string name="guest_mode">Guest Mode</string>

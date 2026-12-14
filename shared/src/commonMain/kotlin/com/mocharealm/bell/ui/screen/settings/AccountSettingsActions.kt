@@ -2,6 +2,7 @@
 package com.mocharealm.bell.ui.screen.settings
 
 import com.mocharealm.bell.data.network.YouTubeAccountProvider
+import com.mocharealm.bell.data.network.YouTubeChannelInfo
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.AccountRepository
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
@@ -50,10 +51,29 @@ internal class AccountSettingsActions(
         switchSession(previous, next)
     }
 
+    suspend fun switchGoogleAccount() {
+        val yt = account as? YouTubeAccountProvider ?: return
+        val previous = session()
+        val next = yt.switchGoogleAccount(previous)
+        switchSession(previous, next)
+    }
+
     suspend fun switchYouTubeChannel() {
         val yt = account as? YouTubeAccountProvider ?: return
         val previous = session()
         val next = yt.switchChannel(previous)
+        switchSession(previous, next)
+    }
+
+    suspend fun youtubeChannels(): List<YouTubeChannelInfo> {
+        val yt = account as? YouTubeAccountProvider ?: return emptyList()
+        return yt.availableChannels(session())
+    }
+
+    suspend fun selectYouTubeChannel(channel: YouTubeChannelInfo) {
+        val yt = account as? YouTubeAccountProvider ?: return
+        val previous = session()
+        val next = yt.selectChannel(previous, channel)
         switchSession(previous, next)
     }
 

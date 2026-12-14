@@ -37,4 +37,54 @@ class PersistentActiveSessionRepositoryTest {
         assertNull(store.saved)
         assertNull(repository.current.value)
     }
+
+    @Test
+    fun retainsSignedInYouTubeAccountsAcrossGuestSignOutAndRemoval() {
+        val accountOne =
+            Session(
+                server = "https://music.youtube.com",
+                token = "SAPISID=abc",
+                user = User("yt:user:one@example.com", "Account One"),
+                deviceId = "device",
+                serverName = "YouTube Music",
+                serverId = "youtube-music",
+            )
+        val accountTwo =
+            Session(
+                server = "https://music.youtube.com",
+                token = "SAPISID=def",
+                user = User("yt:user:two@example.com", "Account Two"),
+                deviceId = "device",
+                serverName = "YouTube Music",
+                serverId = "youtube-music",
+            )
+        val guest =
+            Session(
+                server = "https://music.youtube.com",
+                token = "guest",
+                user = User("yt:user:guest", "Guest"),
+                deviceId = "device",
+                serverName = "YouTube Music",
+                serverId = "youtube-music",
+            )
+        val store = MemorySessionStore(accountOne)
+        val repository = PersistentActiveSessionRepository(store)
+
+        // Switching to Guest keeps Account One saved in inactive.
+        repository.setCurrent(guest)
+        assertEquals(listOf(accountOne), repository.inactive.value)
+
+        // Switching to Account Two does not store Guest in inactive and preserves Account One.
+        repository.setCurrent(accountTwo)
+        assertEquals(listOf(accountOne), repository.inactive.value)
+
+        // Signing out keeps both Account Two and Account One available for 1-tap sign-in.
+        repository.setCurrent(null)
+        assertEquals(2, repository.inactive.value.size)
+        assertEquals(setOf("yt:user:one@example.com", "yt:user:two@example.com"), repository.inactive.value.map { it.user.id }.toSet())
+
+        // Explicitly removing a saved account drops only that entry.
+        repository.removeSaved(accountOne)
+        assertEquals(listOf(accountTwo), repository.inactive.value)
+    }
 }

@@ -26,6 +26,8 @@ sealed interface LoginIntent {
 
     data object SignInWithYouTube : LoginIntent
 
+    data object SignInFreshWithYouTube : LoginIntent
+
     data object ContinueAsGuest : LoginIntent
 
     data class Login(val server: String, val user: String, val password: String) : LoginIntent
@@ -36,6 +38,8 @@ class LoginViewModel(
     private val mapError: (Exception) -> MusicError,
     val inactive: StateFlow<List<Session>> = MutableStateFlow(emptyList()),
     private val resume: suspend (Session) -> Unit = {},
+    private val removeSaved: (Session) -> Unit = {},
+    private val signInFresh: (suspend () -> Unit)? = null,
     private val continueAsGuest: (suspend () -> Unit)? = null,
     val isYouTubeAuth: Boolean = continueAsGuest != null,
 ) : FeatureViewModel<LoginIntent>() {
@@ -70,6 +74,11 @@ class LoginViewModel(
                 submit("https://music.youtube.com", "", "")
                 return
             }
+            LoginIntent.SignInFreshWithYouTube -> {
+                val fresh = signInFresh
+                if (fresh != null) runLogin { fresh() } else submit("https://music.youtube.com", "", "")
+                return
+            }
             LoginIntent.ContinueAsGuest -> {
                 val guest = continueAsGuest ?: return
                 runLogin { guest() }
@@ -81,6 +90,8 @@ class LoginViewModel(
     }
 
     fun resumeSavedServer(server: Session) = runLogin { resume(server) }
+
+    fun removeSavedServer(server: Session) = removeSaved(server)
 
     private fun submit(server: String, user: String, password: String) = runLogin {
         login(server, user, password)

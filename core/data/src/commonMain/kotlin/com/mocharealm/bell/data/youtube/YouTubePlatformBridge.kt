@@ -14,7 +14,10 @@ data class CapturedGoogleSession(
 
 /** Interactive Google sign-in browser hook (Android WebView; unsupported on Desktop). */
 expect object YouTubeWebAuth {
-    suspend fun captureSession(initialCookie: String? = null): CapturedGoogleSession
+    suspend fun captureSession(
+        initialCookie: String? = null,
+        clearCookies: Boolean = false,
+    ): CapturedGoogleSession
 
     fun clearBrowserCookies()
 }

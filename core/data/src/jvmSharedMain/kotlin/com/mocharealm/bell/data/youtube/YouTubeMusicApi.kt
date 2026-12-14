@@ -4,6 +4,7 @@ package com.mocharealm.bell.data.youtube
 import com.mocharealm.bell.data.network.OfflineMediaSource
 import com.mocharealm.bell.data.network.StreamPreResolver
 import com.mocharealm.bell.data.network.YouTubeAccountProvider
+import com.mocharealm.bell.data.network.YouTubeChannelInfo
 import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.data.youtube.YouTubeMapper.toBellItem
 import com.mocharealm.bell.data.youtube.YouTubeMapper.toBellItems
@@ -77,11 +78,31 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
                 server = server,
             )
         }
-        val captured = YouTubeWebAuth.captureSession()
+        val captured = YouTubeWebAuth.captureSession(clearCookies = false)
         return loginWithCookie(
             cookie = captured.cookie,
             deviceId = deviceId,
             server = server,
+            captured = captured,
+        )
+    }
+
+    override suspend fun signInFresh(deviceId: String): Session {
+        val captured = YouTubeWebAuth.captureSession(clearCookies = true)
+        return loginWithCookie(
+            cookie = captured.cookie,
+            deviceId = deviceId,
+            server = YOUTUBE_MUSIC_ORIGIN,
+            captured = captured,
+        )
+    }
+
+    override suspend fun switchGoogleAccount(session: Session): Session {
+        val captured = YouTubeWebAuth.captureSession(clearCookies = true)
+        return loginWithCookie(
+            cookie = captured.cookie,
+            deviceId = session.deviceId,
+            server = session.server,
             captured = captured,
         )
     }
@@ -117,6 +138,9 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
                 clientVersion = captured.clientVersion,
                 loggedIn = captured.loggedIn,
             )
+            Innertube.selectChannel(captured.pageId, captured.dataSyncId, captured.authUser)
+        } else {
+            Innertube.selectChannel(null, null, null)
         }
         val menu = accountMenu()
         val account = InnertubeParser.parseAccount(menu)
@@ -133,6 +157,9 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
             deviceId = deviceId,
             serverName = YOUTUBE_SERVER_NAME,
             serverId = YOUTUBE_SERVER_ID,
+            pageId = captured?.pageId,
+            dataSyncId = captured?.dataSyncId,
+            authUser = captured?.authUser,
         )
     }
 
@@ -155,12 +182,61 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
     override suspend fun switchChannel(session: Session): Session {
         val cookie = syncCookie(session)
             ?: return login(YOUTUBE_MUSIC_ORIGIN, "", "", session.deviceId)
-        val captured = YouTubeWebAuth.captureSession(initialCookie = cookie)
+        val captured = YouTubeWebAuth.captureSession(initialCookie = cookie, clearCookies = false)
         return loginWithCookie(
             cookie = captured.cookie,
             deviceId = session.deviceId,
             server = session.server,
             captured = captured,
+        )
+    }
+
+    override suspend fun availableChannels(session: Session): List<YouTubeChannelInfo> {
+        syncCookie(session) ?: return emptyList()
+        val raw = accountsList()
+        return InnertubeParser.parseAccountChannels(raw).map { channel ->
+            YouTubeChannelInfo(
+                name = channel.name,
+                subtitle = channel.subtitle,
+                thumbnailUrl = channel.thumbnailUrl,
+                pageId = channel.pageId,
+                dataSyncId = channel.dataSyncId,
+                activeOnWeb = channel.activeOnWeb,
+            )
+        }
+    }
+
+    override suspend fun selectChannel(session: Session, channel: YouTubeChannelInfo): Session {
+        val cookie = syncCookie(session)
+            ?: error("Sign in with Google before selecting a YouTube channel")
+        Innertube.selectChannel(channel.pageId, channel.dataSyncId, session.authUser)
+        StreamResolver.onSessionChanged()
+        val menu = accountMenu()
+        val account = InnertubeParser.parseAccount(menu)
+            ?: error("YouTube Music rejected the selected channel")
+        val userKey =
+            channel.pageId
+                ?: channel.dataSyncId
+                ?: account.email.takeIf { it.isNotBlank() }
+                ?: channel.name
+        return session.copy(
+            user = User(id = YouTubeIds.userId(userKey), name = channel.name.ifBlank { account.name }),
+            pageId = channel.pageId,
+            dataSyncId = channel.dataSyncId,
+        )
+    }
+
+    override suspend fun changeServerAddress(session: Session, address: String): Session {
+        if (isGuestSession(session)) return session
+        val cookie = syncCookie(session)
+            ?: error("Saved YouTube Music session has no cookie")
+        val menu = accountMenu()
+        val account = InnertubeParser.parseAccount(menu)
+            ?: error("Saved Google session expired; sign in again")
+        return session.copy(
+            server = normalizeServer(address.ifBlank { session.server }),
+            token = cookie,
+            user = session.user.copy(name = account.name.ifBlank { session.user.name }),
         )
     }
 
@@ -883,6 +959,10 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
         if (client != null) Innertube.accountMenu(httpClient = client)
         else Innertube.accountMenu()
 
+    private suspend fun accountsList(): JsonObject =
+        if (client != null) Innertube.accountsList(httpClient = client)
+        else Innertube.accountsList()
+
     private suspend fun browse(
         browseId: String,
         params: String? = null,
@@ -1024,10 +1104,22 @@ class YouTubeMusicApi(private val client: HttpClient? = null) :
         return out.values.toList()
     }
 
+    @Volatile
+    private var syncedChannelScope: Triple<String?, String?, String?> = Triple(null, null, null)
+
     private fun syncCookie(session: Session): String? {
         val cookie = session.token.takeIf { it.isNotBlank() && it != GUEST_TOKEN }
-        if (Innertube.cookie != cookie) {
+        val channelScope = Triple(session.pageId, session.dataSyncId, session.authUser)
+        val cookieChanged = Innertube.cookie != cookie
+        val scopeChanged = syncedChannelScope != channelScope
+        if (cookieChanged || scopeChanged) {
             Innertube.cookie = cookie
+            syncedChannelScope = channelScope
+            if (cookie != null) {
+                Innertube.selectChannel(session.pageId, session.dataSyncId, session.authUser)
+            } else {
+                Innertube.selectChannel(null, null, null)
+            }
             StreamResolver.onSessionChanged()
         }
         return cookie

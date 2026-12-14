@@ -13,6 +13,8 @@ interface ActiveSessionRepository {
         get() = noSavedSessions
 
     fun setCurrent(session: Session?)
+
+    fun removeSaved(session: Session) {}
 }
 
 private val noSavedSessions = MutableStateFlow(emptyList<Session>())

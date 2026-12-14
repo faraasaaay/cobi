@@ -32,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.mocharealm.bell.data.youtube.CapturedGoogleSession
 import com.mocharealm.bell.data.youtube.DebugLog
 import com.mocharealm.bell.data.youtube.YouTubeWebAuth
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
@@ -52,11 +54,13 @@ import com.mocharealm.bell.ui.composables.BellAppLocale
 import com.mocharealm.bell.ui.composables.BellTheme
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicText
+import kotlinx.coroutines.delay
 import org.koin.core.context.GlobalContext
 
 /**
  * Compose [ComponentActivity] hosting the Google sign-in / YouTube channel picker [WebView]
- * using Bell's own [BellTheme], edge-to-edge system bar handling, and back-stack handling.
+ * using Bell's own [BellTheme], edge-to-edge system bar handling, and automatic completion once
+ * YouTube Music loads with a signed-in session.
  */
 class YouTubeSignInActivity : ComponentActivity() {
     private var completed = false
@@ -65,8 +69,9 @@ class YouTubeSignInActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val initialCookie = intent.getStringExtra(YouTubeWebAuth.EXTRA_INITIAL_COOKIE)
+        val clearCookies = intent.getBooleanExtra(YouTubeWebAuth.EXTRA_CLEAR_COOKIES, false)
         val isSwitchMode = !initialCookie.isNullOrBlank()
-        runCatching { YouTubeWebAuth.prepareBrowserCookies(initialCookie) }
+        runCatching { YouTubeWebAuth.prepareBrowserCookies(initialCookie, clearCookies) }
             .onFailure { DebugLog.w("Auth", "cookie setup warning: ${it.message}") }
 
         setContent {
@@ -107,14 +112,17 @@ class YouTubeSignInActivity : ComponentActivity() {
                         dark = darkTheme,
                         isSwitchMode = isSwitchMode,
                         initialCookie = initialCookie,
+                        clearCookies = clearCookies,
                         onCancel = {
                             YouTubeWebAuth.cancelCapture()
                             finish()
                         },
                         onCaptured = { session ->
-                            completed = true
-                            YouTubeWebAuth.completeCapture(session)
-                            finish()
+                            if (!completed) {
+                                completed = true
+                                YouTubeWebAuth.completeCapture(session)
+                                finish()
+                            }
                         },
                         onFatalError = { error ->
                             DebugLog.e("Auth", "YouTube sign-in WebView failed", error)
@@ -143,8 +151,9 @@ private fun YouTubeSignInScreen(
     dark: Boolean,
     isSwitchMode: Boolean,
     initialCookie: String?,
+    clearCookies: Boolean,
     onCancel: () -> Unit,
-    onCaptured: (com.mocharealm.bell.data.youtube.CapturedGoogleSession) -> Unit,
+    onCaptured: (CapturedGoogleSession) -> Unit,
     onFatalError: (Throwable) -> Unit,
 ) {
     val bgColor = if (dark) Color.Black else Color(0xFFF2F2F7)
@@ -153,15 +162,44 @@ private fun YouTubeSignInScreen(
     val disabledPillColor = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
     val secondaryColor = if (dark) Color(0xFF98989D) else Color(0xFF8E8E93)
 
-    val defaultSubtitle =
-        if (isSwitchMode) "Pick a channel, then tap Use Profile"
-        else "Sign in, then tap Use Profile"
-
     var pageReady by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
+    var autoCaptured by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     var errorSubtitle by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+
+    val defaultSubtitle =
+        when {
+            isSwitchMode -> "Pick a channel, then tap Use Profile"
+            pageReady -> "Completing sign-in…"
+            else -> "Choose an account or sign in"
+        }
+
+    fun tryAutoCapture(view: WebView) {
+        if (isSwitchMode || autoCaptured || checking) return
+        if (view.url?.startsWith(YouTubeWebAuth.MUSIC_ORIGIN) != true) return
+        YouTubeWebAuth.captureFromWebView(
+            view = view,
+            onCaptured = { session ->
+                if (!autoCaptured) {
+                    autoCaptured = true
+                    onCaptured(session)
+                }
+            },
+            onUnavailable = {},
+        )
+    }
+
+    // Retry briefly after landing on music.youtube.com in case ytcfg hydrates slightly after onPageFinished.
+    LaunchedEffect(pageReady, isSwitchMode) {
+        if (!pageReady || isSwitchMode) return@LaunchedEffect
+        for (waitMs in longArrayOf(0L, 450L, 900L, 1500L)) {
+            if (autoCaptured) break
+            if (waitMs > 0L) delay(waitMs)
+            webView?.let(::tryAutoCapture)
+        }
+    }
 
     BackHandler {
         val current = webView
@@ -227,7 +265,7 @@ private fun YouTubeSignInScreen(
                         lines = 2,
                     )
                 }
-                val canTap = pageReady && !checking
+                val canTap = pageReady && !checking && !autoCaptured
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
@@ -238,7 +276,10 @@ private fun YouTubeSignInScreen(
                             errorSubtitle = null
                             YouTubeWebAuth.captureFromWebView(
                                 view = current,
-                                onCaptured = onCaptured,
+                                onCaptured = { session ->
+                                    autoCaptured = true
+                                    onCaptured(session)
+                                },
                                 onUnavailable = {
                                     checking = false
                                     errorSubtitle = "Finish signing in on YouTube Music first"
@@ -285,7 +326,7 @@ private fun YouTubeSignInScreen(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
-                        if (initialCookie.isNullOrBlank()) {
+                        if (clearCookies) {
                             clearCache(true)
                             clearHistory()
                             clearFormData()
@@ -307,8 +348,18 @@ private fun YouTubeSignInScreen(
                                 pageReady = url?.startsWith(YouTubeWebAuth.MUSIC_ORIGIN) == true
                             }
 
+                            override fun doUpdateVisitedHistory(
+                                view: WebView?,
+                                url: String?,
+                                isReload: Boolean,
+                            ) {
+                                pageReady = url?.startsWith(YouTubeWebAuth.MUSIC_ORIGIN) == true
+                                if (view != null) tryAutoCapture(view)
+                            }
+
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 pageReady = url?.startsWith(YouTubeWebAuth.MUSIC_ORIGIN) == true
+                                if (view != null) tryAutoCapture(view)
                             }
                         }
                         webView = this

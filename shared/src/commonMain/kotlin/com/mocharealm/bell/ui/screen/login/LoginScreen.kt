@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.login
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -25,6 +27,7 @@ import com.mocharealm.bell.resources.continue_as_guest_subtitle
 import com.mocharealm.bell.resources.cookie_header_hint
 import com.mocharealm.bell.resources.login_subtitle
 import com.mocharealm.bell.resources.password
+import com.mocharealm.bell.resources.remove_saved_account
 import com.mocharealm.bell.resources.saved_accounts
 import com.mocharealm.bell.resources.server_address
 import com.mocharealm.bell.resources.settings_server
@@ -32,6 +35,8 @@ import com.mocharealm.bell.resources.sign_in_with_cookie
 import com.mocharealm.bell.resources.sign_in_with_cookie_subtitle
 import com.mocharealm.bell.resources.sign_in_with_google
 import com.mocharealm.bell.resources.signing_in
+import com.mocharealm.bell.resources.use_another_google_account
+import com.mocharealm.bell.resources.use_another_google_account_subtitle
 import com.mocharealm.bell.resources.username
 import com.mocharealm.bell.resources.youtube_login_subtitle
 import com.mocharealm.bell.ui.composables.BellButton
@@ -66,6 +71,9 @@ private fun YouTubeLoginScreen(viewModel: LoginViewModel) {
     val textUseCookieSub = stringResource(Res.string.sign_in_with_cookie_subtitle)
     val textCookieHint = stringResource(Res.string.cookie_header_hint)
     val textSavedAccounts = stringResource(Res.string.saved_accounts)
+    val textAnotherAccount = stringResource(Res.string.use_another_google_account)
+    val textAnotherAccountSub = stringResource(Res.string.use_another_google_account_subtitle)
+    val textRemoveAccount = stringResource(Res.string.remove_saved_account)
 
     val observedState by viewModel.state.collectAsState()
     val errorText = observedState.error?.displayText()
@@ -83,6 +91,36 @@ private fun YouTubeLoginScreen(viewModel: LoginViewModel) {
             item { MusicText(textAppName, 34, weight = FontWeight.Bold) }
             item { MusicText(textSubtitle, 18, color = Color(0xFF8E8E93), lines = 3) }
             errorText?.let { item { MusicText(it, 15, MusicAccent, lines = 4) } }
+            if (savedAccounts.isNotEmpty()) {
+                item { MusicText(textSavedAccounts, 20, weight = FontWeight.SemiBold) }
+                item {
+                    BellGroup {
+                        savedAccounts.forEachIndexed { index, account ->
+                            BellRow(
+                                title =
+                                    account.user.name.ifBlank {
+                                        account.serverName.ifBlank { account.server }
+                                    },
+                                subtitle = account.serverName.ifBlank { account.server },
+                                onClick = { viewModel.resumeSavedServer(account) },
+                                trailing = {
+                                    MusicText(
+                                        textRemoveAccount,
+                                        14,
+                                        MusicAccent,
+                                        modifier =
+                                            Modifier.clickable(enabled = !observedState.loading) {
+                                                viewModel.removeSavedServer(account)
+                                            }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                },
+                                showTopSeparator = index > 0,
+                                enabled = !observedState.loading,
+                            )
+                        }
+                    }
+                }
+            }
             item {
                 BellButton(
                     if (observedState.loading) textSigningIn else textSignInGoogle,
@@ -98,6 +136,13 @@ private fun YouTubeLoginScreen(viewModel: LoginViewModel) {
                         subtitle = textContinueGuestSub,
                         onClick = { viewModel.accept(LoginIntent.ContinueAsGuest) },
                         showTopSeparator = false,
+                        enabled = !observedState.loading,
+                    )
+                    BellRow(
+                        title = textAnotherAccount,
+                        subtitle = textAnotherAccountSub,
+                        onClick = { viewModel.accept(LoginIntent.SignInFreshWithYouTube) },
+                        showTopSeparator = true,
                         enabled = !observedState.loading,
                     )
                     BellRow(
@@ -136,25 +181,6 @@ private fun YouTubeLoginScreen(viewModel: LoginViewModel) {
                         Modifier.fillMaxWidth(),
                         !observedState.loading && form.password.isNotBlank(),
                     )
-                }
-            }
-            if (savedAccounts.isNotEmpty()) {
-                item { MusicText(textSavedAccounts, 20, weight = FontWeight.SemiBold) }
-                item {
-                    BellGroup {
-                        savedAccounts.forEachIndexed { index, account ->
-                            BellRow(
-                                title =
-                                    account.user.name.ifBlank {
-                                        account.serverName.ifBlank { account.server }
-                                    },
-                                subtitle = account.serverName.ifBlank { account.server },
-                                onClick = { viewModel.resumeSavedServer(account) },
-                                showTopSeparator = index > 0,
-                                enabled = !observedState.loading,
-                            )
-                        }
-                    }
                 }
             }
         }

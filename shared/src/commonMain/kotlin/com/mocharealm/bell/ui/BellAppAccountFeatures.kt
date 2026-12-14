@@ -136,6 +136,12 @@ internal fun rememberBellAppAccountFeatures(
                 mapError = ::networkMusicError,
                 inactive = connections.inactive,
                 resume = accountActions::switchServer,
+                removeSaved = sessions::removeSaved,
+                signInFresh = ytAccount?.let { yt ->
+                    {
+                        sessions.setCurrent(yt.signInFresh(deviceId))
+                    }
+                },
                 continueAsGuest = ytAccount?.let { yt ->
                     {
                         sessions.setCurrent(yt.guestSession(deviceId))

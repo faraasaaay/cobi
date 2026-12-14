@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.visible
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -16,12 +19,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.data.network.YouTubeChannelInfo
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.account
 import com.mocharealm.bell.resources.cancel
+import com.mocharealm.bell.resources.choose_in_browser
+import com.mocharealm.bell.resources.choose_youtube_channel
 import com.mocharealm.bell.resources.guest_mode
 import com.mocharealm.bell.resources.name
 import com.mocharealm.bell.resources.settings_account_sign_out_title
@@ -76,7 +83,10 @@ internal fun AccountSettings(
     val switchChannel = stringResource(Res.string.switch_youtube_channel)
     val switchAccount = stringResource(Res.string.switch_google_account)
     val guestMode = stringResource(Res.string.guest_mode)
+    val chooseChannelTitle = stringResource(Res.string.choose_youtube_channel)
+    val chooseInBrowser = stringResource(Res.string.choose_in_browser)
     var confirmSignOut by remember { mutableStateOf(false) }
+    var channelDialogChannels by remember { mutableStateOf<List<YouTubeChannelInfo>?>(null) }
     val operation = rememberSettingsAccountOperation()
 
     MusicPage(title, largeTitle = false, horizontalInset = 20.dp, alwaysShowTopBarTitle = true) {
@@ -117,7 +127,14 @@ internal fun AccountSettings(
                                 enabled = !operation.running,
                             ) {
                                 operation.clearError()
-                                operation.run { account.switchYouTubeChannel() }
+                                operation.run {
+                                    val channels = account.youtubeChannels()
+                                    if (channels.isNotEmpty()) {
+                                        channelDialogChannels = channels
+                                    } else {
+                                        account.switchYouTubeChannel()
+                                    }
+                                }
                             }
                             SettingsDivider(dark)
                             SettingsNavigationRow(
@@ -129,7 +146,7 @@ internal fun AccountSettings(
                                 enabled = !operation.running,
                             ) {
                                 operation.clearError()
-                                operation.run { account.signInWithYouTube() }
+                                operation.run { account.switchGoogleAccount() }
                             }
                         }
                     }
@@ -234,6 +251,63 @@ internal fun AccountSettings(
                 ),
             ),
     )
+
+    val channels = channelDialogChannels
+    SettingsAlertDialog(
+        onDismissRequest = { if (!operation.running) channelDialogChannels = null },
+        title = chooseChannelTitle,
+        visible = channels != null,
+        buttons =
+            listOf(
+                SettingsAlertAction(
+                    cancel,
+                    { channelDialogChannels = null },
+                    SettingsAlertActionRole.Cancel,
+                    enabled = !operation.running,
+                ),
+                SettingsAlertAction(
+                    chooseInBrowser,
+                    {
+                        channelDialogChannels = null
+                        operation.clearError()
+                        operation.run { account.switchYouTubeChannel() }
+                    },
+                    enabled = !operation.running,
+                ),
+            ),
+    ) {
+        channels.orEmpty().forEachIndexed { index, channel ->
+            if (index > 0) SettingsDivider(dark)
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !operation.running) {
+                        channelDialogChannels = null
+                        operation.clearError()
+                        operation.run { account.selectYouTubeChannel(channel) }
+                    }
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SettingsAvatar(
+                    channel.name.ifBlank { "?" },
+                    channel.thumbnailUrl,
+                    channel.name,
+                    36.dp,
+                )
+                Column(Modifier.weight(1f)) {
+                    MusicText(channel.name, 16, foreground, FontWeight.SemiBold, lines = 1)
+                    if (channel.subtitle.isNotBlank()) {
+                        MusicText(channel.subtitle, 13, secondary, lines = 1)
+                    }
+                }
+                if (channel.activeOnWeb) {
+                    MusicText("✓", 16, MusicAccent, FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
 @Composable

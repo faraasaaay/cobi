@@ -2,8 +2,10 @@
 package com.mocharealm.bell.data.youtube
 
 actual object YouTubeWebAuth {
-    actual suspend fun captureSession(initialCookie: String?): CapturedGoogleSession =
-        error("requires Android WebView")
+    actual suspend fun captureSession(
+        initialCookie: String?,
+        clearCookies: Boolean,
+    ): CapturedGoogleSession = error("requires Android WebView")
 
     actual fun clearBrowserCookies() {}
 }

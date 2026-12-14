@@ -25,10 +25,20 @@ data class Session(
     val addresses: List<String> = listOf(server),
     val addressAssist: Boolean = false,
     val storageServer: String = server,
+    val pageId: String? = null,
+    val dataSyncId: String? = null,
+    val authUser: String? = null,
 ) {
     fun sameServer(other: Session): Boolean =
         if (serverId.isNotBlank() && other.serverId.isNotBlank()) serverId == other.serverId
         else addresses.any { it in other.addresses } || server == other.server
+
+    fun sameAccount(other: Session): Boolean =
+        if (serverId == "youtube-music" && other.serverId == "youtube-music") {
+            user.id == other.user.id
+        } else {
+            sameServer(other)
+        }
 }
 
 @Serializable

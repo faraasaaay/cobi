@@ -98,6 +98,7 @@ object BrowserSession {
 actual object YouTubeWebAuth {
     private const val TAG = "BitChord"
     const val EXTRA_INITIAL_COOKIE = "initial_cookie"
+    const val EXTRA_CLEAR_COOKIES = "clear_cookies"
     const val MUSIC_ORIGIN = "https://music.youtube.com"
     const val LOGIN_URL =
         "https://accounts.google.com/ServiceLogin" +
@@ -118,7 +119,10 @@ actual object YouTubeWebAuth {
     @Volatile
     private var activeCapture: CompletableDeferred<CapturedGoogleSession>? = null
 
-    actual suspend fun captureSession(initialCookie: String?): CapturedGoogleSession =
+    actual suspend fun captureSession(
+        initialCookie: String?,
+        clearCookies: Boolean,
+    ): CapturedGoogleSession =
         captureMutex.withLock {
             val hostActivity = currentActivity?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
             val launchContext =
@@ -130,7 +134,10 @@ actual object YouTubeWebAuth {
             activeCapture = deferred
             try {
                 val target = signInActivityClass
-                Log.d("Auth", "starting ${target.simpleName} (hostActivity=${hostActivity != null})")
+                Log.d(
+                    "Auth",
+                    "starting ${target.simpleName} (hostActivity=${hostActivity != null}, clearCookies=$clearCookies)",
+                )
                 val intent = Intent(launchContext, target).apply {
                     if (hostActivity == null) {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -138,6 +145,7 @@ actual object YouTubeWebAuth {
                     if (!initialCookie.isNullOrBlank()) {
                         putExtra(EXTRA_INITIAL_COOKIE, initialCookie)
                     }
+                    putExtra(EXTRA_CLEAR_COOKIES, clearCookies)
                 }
                 launchContext.startActivity(intent)
                 deferred.await()
@@ -150,11 +158,11 @@ actual object YouTubeWebAuth {
         BrowserSession.clearGoogleCookies()
     }
 
-    fun prepareBrowserCookies(initialCookie: String?) {
-        if (initialCookie.isNullOrBlank()) {
-            BrowserSession.clearGoogleCookies()
-        } else {
+    fun prepareBrowserCookies(initialCookie: String?, clearCookies: Boolean = false) {
+        if (!initialCookie.isNullOrBlank()) {
             BrowserSession.installGoogleCookies(initialCookie)
+        } else if (clearCookies) {
+            BrowserSession.clearGoogleCookies()
         }
     }
 

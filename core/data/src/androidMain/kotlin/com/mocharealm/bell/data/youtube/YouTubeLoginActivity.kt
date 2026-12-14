@@ -39,13 +39,10 @@ class YouTubeLoginActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val isSwitchMode = !intent.getStringExtra(EXTRA_INITIAL_COOKIE).isNullOrBlank()
-        val initialCookie = intent.getStringExtra(EXTRA_INITIAL_COOKIE)
-        if (initialCookie.isNullOrBlank()) {
-            BrowserSession.clearGoogleCookies()
-        } else {
-            BrowserSession.installGoogleCookies(initialCookie)
-        }
+        val initialCookie = intent.getStringExtra(YouTubeWebAuth.EXTRA_INITIAL_COOKIE)
+        val clearCookies = intent.getBooleanExtra(YouTubeWebAuth.EXTRA_CLEAR_COOKIES, false)
+        val isSwitchMode = !initialCookie.isNullOrBlank()
+        YouTubeWebAuth.prepareBrowserCookies(initialCookie, clearCookies)
 
         val dark =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==

@@ -19,9 +19,9 @@ class PersistentActiveSessionRepository(private val store: SessionStore) : Activ
 
     override fun setCurrent(session: Session?) {
         val previous = mutable.value
-        val accounts = saved.value
+        val accounts = saved.value.filterNot { it.isYouTubeGuest() }
         val existing = session?.let { candidate ->
-            (listOfNotNull(previous) + accounts).firstOrNull(candidate::sameServer)
+            (listOfNotNull(previous) + accounts).firstOrNull(candidate::sameAccount)
         }
         val active =
             if (
@@ -37,12 +37,33 @@ class PersistentActiveSessionRepository(private val store: SessionStore) : Activ
                 )
             } else session
         val inactive =
-            if (active == null) accounts
-            else
-                accounts.filterNot(active::sameServer) +
-                    listOfNotNull(previous?.takeUnless(active::sameServer))
+            if (active == null) {
+                if (previous != null && previous.isYouTubeSignedIn()) {
+                    listOf(previous) + accounts.filterNot(previous::sameAccount)
+                } else {
+                    accounts
+                }
+            } else {
+                val keptPrevious =
+                    previous?.takeIf { !it.isYouTubeGuest() && !it.sameAccount(active) }
+                listOfNotNull(keptPrevious) +
+                    accounts.filterNot { it.sameAccount(active) || keptPrevious?.sameAccount(it) == true }
+            }
         store.saveSessions(StoredSessions(active, inactive))
         saved.value = inactive
         mutable.value = active
     }
+
+    override fun removeSaved(session: Session) {
+        val accounts = saved.value.filterNot { it.sameAccount(session) }
+        if (accounts == saved.value) return
+        store.saveSessions(StoredSessions(mutable.value, accounts))
+        saved.value = accounts
+    }
+
+    private fun Session.isYouTubeGuest(): Boolean =
+        serverId == "youtube-music" && (token.isBlank() || token == "guest")
+
+    private fun Session.isYouTubeSignedIn(): Boolean =
+        serverId == "youtube-music" && token.isNotBlank() && token != "guest"
 }
